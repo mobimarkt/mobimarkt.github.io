@@ -40,6 +40,18 @@ jobs:
           trap 'kill "$service" 2>/dev/null || true' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8180/readyz
           kotlin/gradlew -p kotlin -PserverOnly :backend:test :tools:test --no-daemon
+      - name: Check the account console before enabling sign-in on Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private && env.SHIPONCE_CONSOLE_ORIGIN != ''
+        run: |
+          set -euo pipefail
+          console="${SHIPONCE_CONSOLE_ORIGIN%/}"
+          fetch() {
+            curl --proto '=https' --fail --silent --show-error --max-time 12 --retry 2 --max-filesize 32768 "$console/$1"
+          }
+          fetch readyz | jq -e '.status == "ok" and .service == "shiponce-ktor" and .demo == false' >/dev/null
+          fetch api/console/session | jq -e --arg key "$TURNSTILE_SITE_KEY" --arg origin "https://${GITHUB_REPOSITORY_OWNER,,}.github.io" '
+            .demoAvailable == false and .oidcAvailable == true and .loginOrigin == $origin
+            and .turnstileSiteKey == $key and .workspaces == [] and (has("email") | not)' >/dev/null
       - name: Package the tested static site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

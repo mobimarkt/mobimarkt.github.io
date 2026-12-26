@@ -21,14 +21,14 @@ import org.junit.Assume.assumeTrue
 
 class ConsoleAccountsTest {
     private val options = LoginOptions("https://identity.example/realm", "shiponce", "fixture",
-        "sample-site-key", "fixture", "https://shiponce.github.io")
+        "0x" + "s".repeat(22), "0x" + "t".repeat(33), "https://shiponce.github.io")
     private val key by lazy { RSAKeyGenerator(2048).keyID("fixture").generate() }
     private var proof = listOf("pwd", "otp")
     private var verified = true
     private var subject = "one"
     private var nonce = ""
     private var secondsAgo = 0L
-    private var challenge = """{"success":true,"hostname":"shiponce.github.io","action":"login"}"""
+    private var challenge = """{"success":true,"hostname":"shiponce.github.io","action":"login","challenge_ts":"${now()}"}"""
 
     // Synthetic upstream responses. Signature verification, PostgreSQL and session lookup are real.
     private fun provider(request: HttpRequest): Pair<Int, String> {
@@ -72,7 +72,7 @@ class ConsoleAccountsTest {
     }
 
     private fun attempt(auth:ConsoleAuth, action:String="login", next:String="/workspace"):String {
-        val (state,url) = auth.begin(options.pages,next,action,"challenge")
+        val (state,url) = auth.begin(options.pages,next,action,opaque())
         val query = parseQueryString(URI(url).rawQuery)
         assertEquals(if (action == "register") "create" else "login",query["prompt"])
         assertEquals("0",query["max_age"])
@@ -94,6 +94,15 @@ class ConsoleAccountsTest {
             assertEquals(403,start("https://other.github.io").status.value)
             assertEquals(400,start(token="").status.value)
             assertEquals(400,start(token="a".repeat(2049)).status.value)
+            val retry = http.post("/auth/start") {
+                header(HttpHeaders.Origin, options.pages)
+                accept(ContentType.Text.Html)
+                contentType(ContentType.Application.FormUrlEncoded)
+                setBody("action=register&continue=%2Fmobile%2Fconnect&cf-turnstile-response=")
+            }
+            assertEquals(400,retry.status.value)
+            assertTrue(retry.bodyAsText().contains("https://shiponce.github.io/?console=register&amp;continue=mobile"))
+            assertTrue(retry.setCookie().isEmpty())
             val good = challenge
             for (invalid in listOf("{}",good.replace("login","register"),good.replace("true","false"),
                 good.replace("shiponce.github.io","other.example"))) {
@@ -105,6 +114,7 @@ class ConsoleAccountsTest {
             assertEquals(200,response.status.value)
             val cookie = response.setCookie().single()
             assertTrue(cookie.httpOnly && cookie.secure && cookie.name=="shiponce_oidc")
+            assertEquals(403, start().status.value)
             assertEquals(0,pg.transaction { it.query("SELECT * FROM sessions"){1}.size })
             val redirect = response.bodyAsText().substringAfter("url=").substringBefore("\"").replace("&amp;","&")
             val query = parseQueryString(URI(redirect).rawQuery)
@@ -117,6 +127,23 @@ class ConsoleAccountsTest {
             val replay = http.get(callback) { cookie(cookie.name,cookie.value) }
             assertTrue(replay.setCookie().none { it.name == "shiponce_session" })
             assertEquals(1,pg.transaction { it.query("SELECT * FROM sessions"){1}.size })
+        }
+    }
+
+    @Test fun approvedProofCannotStartTwoParallelLogins() = database { pg,_,auth ->
+        val proof = opaque()
+        val starts = List(2) {
+            java.util.concurrent.CompletableFuture.supplyAsync {
+                try {
+                    auth.begin(options.pages,"/workspace","login",proof)
+                    200
+                } catch (problem: Problem) { problem.status }
+            }
+        }
+        assertEquals(listOf(200,403), starts.map { it.join() }.sorted())
+        pg.transaction { db ->
+            assertEquals(listOf(digest(proof)),db.query("SELECT proof_hash FROM turnstile_redemptions") { it.getString(1) })
+            assertEquals(1,db.query("SELECT state_hash FROM oidc_attempts") { 1 }.size)
         }
     }
 

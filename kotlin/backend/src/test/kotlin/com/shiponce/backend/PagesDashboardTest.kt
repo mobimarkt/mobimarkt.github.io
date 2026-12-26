@@ -134,13 +134,17 @@ class PagesDashboardTest {
                 }
                 page.route("https://challenges.cloudflare.com/turnstile/**") { route ->
                     route.fulfill(Route.FulfillOptions().setContentType("text/javascript")
-                        .setBody("""window.turnstile={render:(el,opts)=>{opts.callback('test-'+opts.action);return 'test'},remove:()=>{}}"""))
+                        .setBody("""window.turnstile={render:(el,opts)=>{window.expireTest=opts['expired-callback'];opts.callback('test-'+opts.action);return 'test'},remove:()=>{}}"""))
                 }
                 page.route("$console/auth/start") { route ->
                     route.fulfill(Route.FulfillOptions().setContentType("text/plain").setBody("Test only"))
                 }
                 page.navigate(base+"?console=register")
                 assertThat(page.locator(".account-submit")).hasText("Hesap oluştur")
+                assertThat(page.locator(".account-submit")).isEnabled()
+                page.evaluate("window.expireTest()")
+                assertThat(page.locator(".account-submit")).isDisabled()
+                page.getByText("Tekrar dene").click()
                 assertThat(page.locator(".account-submit")).isEnabled()
                 page.locator(".account-toggle").click()
                 assertThat(page.locator(".account-submit")).hasText("Giriş yap")

@@ -85,6 +85,18 @@ private fun ChallengeForm(console: String, siteKey: String, action: String, mobi
     var retry by remember { mutableStateOf(0) }
     var sending by remember { mutableStateOf(false) }
     val lang = Locale.current
+    DisposableEffect(Unit) {
+        val restore: (org.w3c.dom.events.Event) -> Unit = { event ->
+            if (event.asDynamic().persisted == true) {
+                token = ""
+                sending = false
+                failed = false
+                retry++
+            }
+        }
+        window.addEventListener("pageshow", restore)
+        onDispose { window.removeEventListener("pageshow", restore) }
+    }
     Form(attrs = {
         classes("account-form")
         attr("method","post"); attr("action",console + "/auth/start")
@@ -100,6 +112,8 @@ private fun ChallengeForm(console: String, siteKey: String, action: String, mobi
                     var active = true
                     var widget: dynamic = null
                     token = ""
+                    failed = false
+                    val loadingTimeout = window.setTimeout({ if (active && widget == null) failed = true }, 15000)
                     val error = { if (active) { failed = true; token = "" } }
                     fun mount() {
                         if (!active) return
@@ -109,6 +123,9 @@ private fun ChallengeForm(console: String, siteKey: String, action: String, mobi
                         options.language = lang
                         options.size = if (node.clientWidth < 300) "compact" else "flexible"
                         options["response-field"] = false
+                        options.retry = "never"
+                        options["refresh-expired"] = "manual"
+                        options["refresh-timeout"] = "manual"
                         options.callback = { result: String -> if (active) { token = result; failed = false } }
                         options["error-callback"] = error
                         options["expired-callback"] = error
@@ -125,6 +142,7 @@ private fun ChallengeForm(console: String, siteKey: String, action: String, mobi
                     }
                     onDispose {
                         active = false
+                        window.clearTimeout(loadingTimeout)
                         if (widget != null) window.asDynamic().turnstile.remove(widget)
                         script.parentNode?.removeChild(script)
                     }
@@ -135,6 +153,10 @@ private fun ChallengeForm(console: String, siteKey: String, action: String, mobi
             Message(local("Verification expired or failed.", "Doğrulama başarısız oldu veya süresi doldu."), true)
             Button({ type(ButtonType.Button); classes("account-toggle"); onClick { failed = false; retry++ } }) {
                 Text(local("Retry", "Tekrar dene"))
+            }
+        } else if (token.isBlank()) {
+            Small({attr("role", "status")}) {
+                Text(local("Complete the Cloudflare check to continue.", "Devam etmek için Cloudflare kontrolünü tamamlayın."))
             }
         }
         Button({ type(ButtonType.Submit); classes("account-submit"); if (token.isBlank() || sending) disabled() }) {

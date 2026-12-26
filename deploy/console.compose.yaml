@@ -15,7 +15,9 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-shiponce}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OIDC client secret}
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set the public widget key}
-      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set the server-side widget secret}
+      TURNSTILE_SECRET_FILE: /run/secrets/turnstile
+    secrets:
+      - turnstile
     volumes:
       - private-files:/data
 
@@ -58,5 +60,7 @@ services:
 volumes:
   private-files:
 secrets:
+  turnstile:
+    environment: TURNSTILE_SECRET_KEY
   tunnel_token:
     file: ${SHIPONCE_TUNNEL_TOKEN_FILE:-/run/secrets/shiponce-tunnel.token}

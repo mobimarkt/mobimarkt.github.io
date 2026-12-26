@@ -1,5 +1,6 @@
 /.*/
 !/.github/
+/[Cc]loudflare/
 /builds/
 playwright-report/
 test-results/

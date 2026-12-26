@@ -10,10 +10,13 @@ tasks.register<Sync>("pagesDistribution") {
     val siteKey = providers.environmentVariable("TURNSTILE_SITE_KEY").orElse("").get()
     inputs.property("consoleOrigin", console)
     inputs.property("siteKey", siteKey)
-    val accounts = console.isNotEmpty() && siteKey.isNotEmpty()
-    if (accounts) {
-        require(Regex("""https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?""").matches(console) &&
-            Regex("[a-zA-Z0-9_-]{10,100}").matches(siteKey)) { "Invalid public console settings" }
+    // Refuse to put a private verification key or a Cloudflare test key in a public artifact.
+    val accounts = console.isNotEmpty()
+    require(siteKey.isEmpty() || Regex("0x[a-zA-Z0-9_-]{22}").matches(siteKey)) {
+        "TURNSTILE_SITE_KEY must be a public production widget key."
+    }
+    require(!accounts || (Regex("""https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?""").matches(console) && siteKey.isNotEmpty())) {
+        "Configure a valid HTTPS console origin and Turnstile site key together."
     }
     val auth = if (accounts) """ data-console="$console" data-sitekey="$siteKey"""" else ""
     val policy = if (accounts) "script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self'; form-action $console/auth/start"

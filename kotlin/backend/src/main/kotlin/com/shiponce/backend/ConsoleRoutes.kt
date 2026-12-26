@@ -30,9 +30,30 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
             demand(call.request.contentType().withoutParameters() == ContentType.Application.FormUrlEncoded,
                 415,"CONTENT_TYPE","Use the sign-in form.")
             val fields = parseQueryString(call.receiveChannel().limited(8192).toString(Charsets.UTF_8))
-            val (state,url) = withContext(Dispatchers.IO) {
-                data.auth.begin(call.request.headers[HttpHeaders.Origin], fields["continue"].orEmpty(),
-                    fields["action"].orEmpty(), fields["cf-turnstile-response"].orEmpty())
+            val (state,url) = try {
+                withContext(Dispatchers.IO) {
+                    data.auth.begin(call.request.headers[HttpHeaders.Origin], fields["continue"].orEmpty(),
+                        fields["action"].orEmpty(), fields["cf-turnstile-response"].orEmpty())
+                }
+            } catch (error: Problem) {
+                // A browser posts the form as a navigation. Keep API failures structured for other clients.
+                if (!call.request.accept().orEmpty().contains("text/html") ||
+                    error.code !in setOf("CHALLENGE_REQUIRED","CHALLENGE_FAILED","CHALLENGE_UNAVAILABLE")) throw error
+                val action = if (fields["action"] == "register") "register" else "login"
+                val retry = if (data.auth.loginOrigin == settings.origin) {
+                    if (action == "login") "/sign-in" else "/register"
+                } else data.auth.loginOrigin + "/?console=" + action
+                val href = if (fields["continue"] == "/mobile/connect") {
+                    retry + if ('?' in retry) "&amp;continue=mobile" else "?continue=mobile"
+                } else retry
+                call.response.header("Referrer-Policy","no-referrer")
+                call.response.header("Content-Security-Policy","default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+                call.respondText("""<!doctype html><html lang="en"><head><meta charset="utf-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1"><title>ShipOnce Console</title></head>
+                    <body><main><h1>ShipOnce Console</h1><p>Security verification failed or expired.</p>
+                    <a href="$href">Try again</a></main></body></html>""",
+                    ContentType.Text.Html, HttpStatusCode.fromValue(error.status))
+                return@safe
             }
             call.sessionCookie(state,600,"shiponce_oidc")
             // End the cross-origin form navigation here. Only this document navigates to the trusted issuer.

@@ -56,7 +56,7 @@ internal class LoginOptions(
     val client: String = System.getenv("OIDC_CLIENT_ID").orEmpty(),
     val secret: String = System.getenv("OIDC_CLIENT_SECRET").orEmpty(),
     val siteKey: String = System.getenv("TURNSTILE_SITE_KEY").orEmpty(),
-    val turnstileSecret: String = System.getenv("TURNSTILE_SECRET_KEY").orEmpty(),
+    val turnstileSecret: String = turnstileSecret(),
     val pages: String = System.getenv("SHIPONCE_PAGES_ORIGIN").orEmpty().trimEnd('/')
 )
 
@@ -74,7 +74,8 @@ internal class ConsoleAuth(
     val loginOrigin = options.pages.ifBlank { settings.origin }
     val enabled = !settings.demo && issuer.startsWith("https://") && client.isNotBlank() && secret.isNotBlank() &&
         settings.origin.startsWith("https://") && originPattern.matches(loginOrigin) &&
-        options.siteKey.isNotBlank() && options.turnstileSecret.isNotBlank()
+        validTurnstileKeys(options.siteKey, options.turnstileSecret)
+    private val turnstile = Turnstile(options.turnstileSecret, URI(loginOrigin).host.orEmpty(), send)
     @Volatile
     private var configuration: Pair<Instant, JsonObject>? = null
 
@@ -100,19 +101,16 @@ internal class ConsoleAuth(
         demand(origin == loginOrigin, 403, "ORIGIN_DENIED", "Open the console sign-in page.")
         demand(action in setOf("login", "register") && response.length in 1..2048 && response.isNotBlank(),
             400, "CHALLENGE_REQUIRED", "Complete the security check and try again.")
-        val (checkStatus, checkBody) = send(HttpRequest.newBuilder(URI("https://challenges.cloudflare.com/turnstile/v0/siteverify"))
-            .timeout(Duration.ofSeconds(10)).header("Content-Type", "application/x-www-form-urlencoded")
-            .POST(HttpRequest.BodyPublishers.ofString(form(mapOf("secret" to options.turnstileSecret, "response" to response)))).build())
-        val check = runCatching { codec.parseToJsonElement(checkBody).jsonObject }.getOrNull()
-        demand(checkStatus == 200 && check != null && check["success"] == JsonPrimitive(true) &&
-            check.text("hostname") == URI(loginOrigin).host && check.text("action") == action,
-            403, "CHALLENGE_FAILED", "Refresh the page and complete the security check again.")
+        turnstile.verify(response, action)
         val info = discovery()
         val state = opaque()
         val verifier = opaque()
         val nonce = opaque()
         val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
         pg.transaction { db ->
+            db.execute("DELETE FROM turnstile_redemptions WHERE expires<=now()")
+            val firstUse = db.execute("INSERT INTO turnstile_redemptions(proof_hash) VALUES (?) ON CONFLICT DO NOTHING", digest(response))
+            demand(firstUse == 1, 403, "CHALLENGE_FAILED", "Complete a new security check.")
             db.execute("DELETE FROM oidc_attempts WHERE expires<now()")
             db.execute("""INSERT INTO oidc_attempts(state_hash,nonce,verifier,destination,expires,registration)
                 VALUES (?,?,?,?,now()+interval '10 minutes',?)""", digest(state), nonce, verifier,
