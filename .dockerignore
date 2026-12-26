@@ -1,6 +1,7 @@
 *
 !kotlin/
 [Cc]loudflare/
+**/*_[Ss]ecrets.txt
 **/.gradle
 **/.kotlin
 **/.idea

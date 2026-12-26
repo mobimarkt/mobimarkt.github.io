@@ -8,6 +8,26 @@ The planner stays on `https://shiponce.github.io`. The account form posts to a s
 - Prepare an always-on Docker host with a current Compose plugin, Docker Engine 25 or later and outbound [Cloudflare connectivity](https://developers.cloudflare.com/tunnel/setup/). Keep inbound service ports closed. The Compose configuration binds the console and optional identity provider to loopback. Never publish the database, Docker socket, metrics or administrative endpoints.
 - Follow [Console accounts](accounts.md) for PostgreSQL, verified email, two-factor sign-in and Turnstile. Set `SHIPONCE_ORIGIN` to your public console origin and `SHIPONCE_PAGES_ORIGIN=https://shiponce.github.io`. Use the console origin plus `/auth/callback` as the exact OIDC redirect. Keep private configuration outside the Git checkout.
 
+## Check a dashboard export
+
+The ShipOnce CLI can check a token-only file or a dashboard export containing an optional tunnel ID and a Windows service install command. The check runs offline. It validates the format and compares the IDs when both are present. It never executes the command or prints the token. Only a running connector can confirm that Cloudflare accepts the credential.
+
+```sh
+kotlin/gradlew -p kotlin -PserverOnly :tools:installDist
+kotlin/tools/build/install/tools/bin/tools tunnel-check /private/path/Tunnel_Secrets.txt
+```
+
+On Windows use `kotlin\gradlew.bat` and `kotlin\tools\build\install\tools\bin\tools.bat`. Keep the original export accessible only to its owner. Anyone with the token can run a connector.
+
+If your secret manager already provides the raw token, mount it directly. To convert an export on a Linux deployment host, run the following as the connector's mapped user with a private writable directory outside the repository. The destination must be a new absolute `.token` path on a POSIX filesystem. The CLI creates it with mode 0400. Using `-` as input also accepts a protected stream from a secret manager.
+
+```sh
+kotlin/tools/build/install/tools/bin/tools tunnel-check /private/path/Tunnel_Secrets.txt \
+  --prepare /run/secrets/shiponce-tunnel.token
+```
+
+Keep the original in a secret manager and reprovision the file after a reboot if using a temporary filesystem. For rotation, prepare a new filename and change `SHIPONCE_TUNNEL_TOKEN_FILE` before recreating the connector.
+
 ## Connect the server
 
 1. In [Cloudflare Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/), create a remotely managed `cloudflared` tunnel called `shiponce-console`. Use one connector process per replica. The Compose service runs the connector itself.
