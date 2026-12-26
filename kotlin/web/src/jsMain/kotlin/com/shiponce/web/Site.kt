@@ -110,7 +110,7 @@ internal class ActionState(private val scope:CoroutineScope) {
                 path=="/mobile/connect"->ConnectPhone(session)
                 path=="/docs"||path=="/status"->Docs(path=="/status")
                 path=="/workspace"->WorkspacePicker(session)
-                path=="/sign-in"||path=="/demo"->SignIn(session,path=="/demo")
+                path=="/sign-in"||path=="/register"||path=="/demo"->SignIn(session,path=="/demo")
                 else->Home(session?.flag("demoAvailable")==true)
             }
         }
@@ -260,16 +260,18 @@ internal fun formatMoney(cents:Int,currency:String,lang:String):String {
 @Composable private fun SignIn(session:JsonObject?,demo:Boolean){
     Div({classes("wrap","section","center-card")}){
         Article({classes("card","auth")}){
-            H1{Text(t(if(demo)"Open demo" else "Sign in"))}
-            P{Text(t(if(demo)"Explore release and screenshot flows with simulated providers." else "Use your organization’s identity provider."))}
+            if (!demo) {
+                H1 { Text("ShipOnce Console") }
+                AccountEntry(session, false, window.location.pathname == "/register")
+            } else {
+                H1{buttonText("Open demo")}
+                P{buttonText("Explore release and screenshot flows with simulated providers.")}
+            }
             if(demo&&session?.flag("demoAvailable")==true){
                 Form(attrs={attr("method","post");attr("action","/auth/demo")}){
                     Button(attrs={classes("btn","primary");type(ButtonType.Submit)}){buttonText("Open demo")}
                 }
-            }else if(!demo&&session?.flag("oidcAvailable")==true){
-                val query=if(window.location.search.contains("continue=mobile"))"?continue=%2Fmobile%2Fconnect" else ""
-                Cta("Sign in","/auth/login"+query)
-            }else Message(t(if(demo)"Demo is disabled on this instance." else "The identity provider is not configured."))
+            }else if(demo && session!=null) Message(t("Demo is disabled on this instance."))
             if(!demo&&session?.flag("demoAvailable")==true)Cta("Open demo","/demo","secondary")
         }
     }
@@ -284,9 +286,14 @@ internal fun formatMoney(cents:Int,currency:String,lang:String):String {
             if(session==null)P{buttonText("Loading")}
             else if(session.string("name").isEmpty()){
                 Cta("Sign in","/sign-in")
+                if (session.flag("oidcAvailable")) Cta(local("Create account", "Hesap oluştur"),"/register","secondary")
                 if(session.flag("demoAvailable"))Cta("Open demo","/demo","secondary")
             }else{
-                session.items("workspaces").forEach{workspace->
+                if (!session.flag("demo")) {
+                    P { Text(session.string("email")) }
+                    Small { Text(local("Signed in with two factors", "İki faktörle giriş yapıldı")) }
+                }
+                session.items("workspaces").sortedByDescending { it.string("slug") == session.string("home") }.forEach{workspace->
                     Cta(workspace.string("name"),"/w/"+workspace.string("slug")+
                         if(window.location.search.startsWith("?plan="))"/billing"+window.location.search else "")
                 }
@@ -297,6 +304,7 @@ internal fun formatMoney(cents:Int,currency:String,lang:String):String {
                         window.location.assign("/w/"+result.string("slug"))
                     }
                 }
+                SignOut()
             }
             Feedback(state)
         }

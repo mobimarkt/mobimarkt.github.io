@@ -67,6 +67,7 @@ internal fun Dashboard(board: Planner, pages: Boolean, language: ((String) -> Un
                     Div({ classes("pd-tabs") }) {
                         MenuItem(board, "dashboard", "grid", t("Dashboard"))
                         MenuItem(board, "overview", "layers", t("Publishing overview"))
+                        A(href = board.projectUrl + "/listing#" + board.store.id) { Text(board.store.name + " · " + t("Listing")); Icon("arrow") }
                         A(href = board.projectUrl + "/releases") { Text(t("Releases")); Icon("arrow") }
                     }
                 }
@@ -87,12 +88,21 @@ internal fun Dashboard(board: Planner, pages: Boolean, language: ((String) -> Un
             }
         }
         when (board.popup) {
+            "console" -> PanelDialog(board, "ShipOnce Console") {
+                AccountEntry(null, pages, requestedAccount() == "register")
+            }
+            "connection" -> PanelDialog(board, board.store.name) {
+                ConnectionGuide(board.store)
+                AccountNotice()
+                External(board.store.console, t("Official console"))
+            }
             "task" -> board.task?.let { (stage, step) -> TaskDialog(board, stage, step) }
             "release", "details" -> ReleaseDialog(board)
             "help" -> HelpDialog(board, pages)
             "stores" -> PanelDialog(board, t("App stores")) {
                 StoreRows(board)
                 External(board.store.console, t("Official console"))
+                Action(local("Connection requirements", "Bağlantı gereksinimleri"), secondary = true) { board.open("connection") }
                 flow.registration?.let { step ->
                     Action(t("Set up app record"), secondary = true) { board.edit(null, step) }
                 }
@@ -120,7 +130,9 @@ private fun TopBar(board: Planner, pages: Boolean, language: (String) -> Unit) {
             }
             val help = t("Help")
             Button({ classes("pd-icon-button"); attr("aria-label", help); onClick { board.open("help") } }) { Icon("help") }
-            if (!pages) A(href = "/workspace", attrs = { classes("pd-login") }) { Text(t("Open workspace")) }
+            if (pages) Button({ classes("pd-login"); onClick { board.open("console") } }) {
+                Text(if (kotlinx.browser.document.querySelector("base[data-console]") != null) t("Sign in") else "Console")
+            } else A(href = "/workspace", attrs = { classes("pd-login") }) { Text("Console") }
         }
     }
 }
@@ -177,6 +189,9 @@ private fun Stores(board: Planner, flow: StoreWorkflow) {
         }
         Section({ classes("pd-card", "pd-links") }) {
             H2 { Text(local("Quick links", "Hızlı bağlantılar")) }
+            Button({ onClick { board.open("connection") } }) {
+                Text(local("Connection requirements", "Bağlantı gereksinimleri")); Icon("right")
+            }
             External(board.store.console, when (board.store.id) {
                 "GOOGLE_PLAY" -> "Google Play Console"
                 "APPLE_APP_STORE" -> "App Store Connect"

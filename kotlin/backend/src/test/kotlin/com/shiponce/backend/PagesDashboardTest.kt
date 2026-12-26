@@ -51,6 +51,9 @@ class PagesDashboardTest {
                 val modal = page.locator("dialog")
                 val rows = page.locator(".pd-stores .pd-store")
                 assertThat(rows).hasCount(8)
+                page.locator(".pd-links").getByText("Connection requirements").click()
+                assertThat(modal).containsText("Google Play Developer API")
+                page.keyboard().press("Escape")
                 assertThat(progress).hasAttribute("max", "12")
                 assertThat(progress).hasAttribute("value", "7")
                 assertThat(page.locator(".pd-track")).hasCount(5)
@@ -119,6 +122,32 @@ class PagesDashboardTest {
                 assertThat(page.locator(".pd-compact-app")).containsText("Fresh")
                 assertThat(page.locator(".pd-pick-store")).containsText("Apple App Store")
                 assertEquals(375, (page.evaluate("document.documentElement.scrollWidth") as Number).toInt())
+                assertTrue(errors.isEmpty(), errors.joinToString("\n"))
+                // Fake the widget only in this isolated browser. No cloud or user account is touched.
+                val console = "https://console.shiponce.example"
+                val configured = Files.readString(root.resolve("index.html"))
+                    .replace(Regex("""<base [^>]*>"""), """<base href="./" data-pages="true" data-console="$console" data-sitekey="synthetic-key">""")
+                    .replace(Regex("""form-action [^;]+;"""), "form-action $console/auth/start;")
+                    .replace("connect-src 'none'", "script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self'")
+                page.route(base+"?console=register") { route ->
+                    route.fulfill(Route.FulfillOptions().setContentType("text/html").setBody(configured))
+                }
+                page.route("https://challenges.cloudflare.com/turnstile/**") { route ->
+                    route.fulfill(Route.FulfillOptions().setContentType("text/javascript")
+                        .setBody("""window.turnstile={render:(el,opts)=>{opts.callback('test-'+opts.action);return 'test'},remove:()=>{}}"""))
+                }
+                page.route("$console/auth/start") { route ->
+                    route.fulfill(Route.FulfillOptions().setContentType("text/plain").setBody("Test only"))
+                }
+                page.navigate(base+"?console=register")
+                assertThat(page.locator(".account-submit")).hasText("Hesap oluştur")
+                assertThat(page.locator(".account-submit")).isEnabled()
+                page.locator(".account-toggle").click()
+                assertThat(page.locator(".account-submit")).hasText("Giriş yap")
+                val submit = page.waitForRequest("$console/auth/start") { page.locator(".account-submit").click() }
+                assertEquals("POST", submit.method())
+                assertEquals("https://shiponce.github.io", submit.headers()["origin"])
+                assertTrue(submit.postData().orEmpty().contains("cf-turnstile-response=test-login"))
                 assertTrue(errors.isEmpty(), errors.joinToString("\n"))
             }
         }

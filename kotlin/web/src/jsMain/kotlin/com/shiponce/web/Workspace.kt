@@ -6,7 +6,6 @@ import kotlinx.browser.window
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.web.attributes.*
 import org.jetbrains.compose.web.dom.*
-import org.w3c.dom.HTMLInputElement
 
 internal class Console(val org:String,val workspace:JsonObject,val refresh:suspend ()->Unit) {
     val url="/w/"+encode(org)
@@ -27,7 +26,11 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
     LaunchedEffect(slug,session){if(session?.string("name").orEmpty().isNotBlank())state.run(job=refresh)}
     if(workspace==null){
         Div({classes("wrap","section")}){
-            if(session?.string("name").orEmpty().isEmpty()){Cta("Sign in","/sign-in");Cta("Open demo","/demo","secondary")}
+            if(session==null) buttonText("Loading")
+            else if(session.string("name").isEmpty()){
+                Cta("Sign in","/sign-in")
+                if(session.flag("demoAvailable")) Cta("Open demo","/demo","secondary")
+            }
             else Feedback(state)
         }
         return
@@ -37,14 +40,13 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
     Div({classes("workspace","wrap")}){
         Aside({classes("side","card")}){
             Small{Text(if(workspace!!.flag("demo"))"DEMO WORKSPACE" else "WORKSPACE")}
-            H3{Text(workspace!!.string("name"))}
+            H3{Text(if (slug == session?.string("home")) local("Personal workspace", "Kişisel çalışma alanı") else workspace!!.string("name"))}
+            if (!workspace!!.flag("demo")) Small { Text(session?.string("email").orEmpty()) }
             Nav{
                 listOf("overview" to "Overview","projects" to "Projects","releases" to "Releases","connections" to "Connections","ai" to "AI provider keys",
                     "billing" to "Billing","automation" to "Automation").forEach{(route,label)->A(href=data.url+"/"+route,attrs={if(area==route)classes("active")}){Text(t(label))}}
             }
-            Form(attrs={attr("method","post");attr("action","/auth/logout")}){
-                Button(attrs={classes("btn","secondary");type(ButtonType.Submit)}){buttonText("Sign out")}
-            }
+            SignOut()
         }
         Div({classes("workspace-body")}){
             when(area){
@@ -124,6 +126,10 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
     var ios by remember{mutableStateOf("")};var locale by remember{mutableStateOf("en-US")}
     var creating by remember{mutableStateOf(false)}
     H1{buttonText("Projects")}
+    if (data.workspace.items("projects").isEmpty()) P {
+        Text(local("Create your first project to edit store listings and track releases.",
+            "Mağaza girişlerini düzenlemek ve yayınları takip etmek için ilk projenizi oluşturun."))
+    }
     if(data.canEdit)WorkButton("New project",kind="secondary"){creating=!creating}
     if(creating)Article({classes("card","spaced","editor")}){
         H2{buttonText("New project")}
@@ -142,6 +148,10 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
                 H3{A(href=data.url+"/projects/"+item.string("id")){Text(item.string("name"))}}
                 P{Text(item.string("android").ifBlank{item.string("ios")})}
                 Small{Text(item.string("locale"))}
+                RowClass("row spaced") {
+                    Cta("Listing", data.url+"/projects/"+item.string("id")+"/listing", "secondary")
+                    Cta("Publishing dashboard", data.url+"/projects/"+item.string("id")+"/publishing")
+                }
             }
         }
     }
@@ -172,7 +182,7 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
 @Composable private fun ListingEditor(data:Console,project:JsonObject){
     val state=actions();val id=project.string("id")
     var locale by remember{mutableStateOf(project.string("locale"))}
-    var store by remember{mutableStateOf("")}
+    var store by remember{mutableStateOf(window.location.hash.removePrefix("#").takeIf { key -> StoreCatalog.any { it.id==key } }.orEmpty())}
     var newLocale by remember{mutableStateOf("")}
     val listings=project.obj("listing")
     val shared=listings.obj(locale)
@@ -214,7 +224,7 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
             attr("aria-label",title)
             if(state.busy)disabled()
             onChange{event->
-                val file=(event.target as? HTMLInputElement)?.files?.item(0)
+                val file=event.target.files?.item(0)
                 if(file!=null)state.run("File saved.") {
                     val added=request(data.api+"/projects/"+project.string("id")+"/files?name="+encode(file.name),"POST",raw=file).jsonObject
                     data.refresh();after(added)
@@ -282,12 +292,14 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
 }
 @Composable private fun Connections(data:Console){
     val state=actions();H1{buttonText("Connections")};Feedback(state)
+    AccountNotice()
     Div({classes("grid","three")}){
         StoreCatalog.forEach{store->
             val connected=data.workspace.items("connections").find{it.string("store")==store.id}
             var input by remember(store.id){mutableStateOf(connected?.string("label")?:store.name)}
             Article({classes("card","editor")}){
-                H3{Text(store.name)};Small{Text(store.stage)}
+                H3{Text(store.name)}
+                ConnectionGuide(store)
                 if(data.provisions in listOf("OWNER","ADMIN")){
                     Field("Account label",input){input=it}
                     WorkButton("Save",!state.busy,kind="secondary"){state.run("Account reference saved.") {

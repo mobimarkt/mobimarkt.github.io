@@ -1,0 +1,24 @@
+# Mağazalar için erişim rehberi
+
+ShipOnce Console’daki **Bağlantılar** ekranına yalnızca hesap etiketi girin. **Projeler → Mağaza listelemesi** ekranında mağazaya ve dile özel taslaklar saklanır. Mağazadaki kayıtla eşitleme ve gönderim için ilgili resmi API’nin hesap ve uygulama bazında ayrıca doğrulanması gerekir. Mevcut sürüm bu ekrandan sağlayıcıya yazma işlemi yapmaz.
+
+## Erişimi hazırlama
+
+Her uygulama için paket adını veya Bundle ID’yi, mağazadaki uygulama kimliğini, yayın bölgesini ve istenen işlemleri belirleyin. Önce uygulama bilgilerini okuma yetkisini test edin. Mağaza metinlerini düzenleme, test kanalına yükleme ve üretime gönderme yetkilerini ihtiyaca göre ayrı ayrı açın. Sahiplik, ödeme ve mali rapor izinlerini gereksiz yere vermeyin.
+
+| Mağaza | Geliştirici hesabında hazırlanacaklar | Uygulama eşleştirmesi |
+| --- | --- | --- |
+| [Google Play](https://developers.google.com/android-publisher/getting_started) | Çok kullanıcılı hizmet için ShipOnce’un Google Cloud projesinde Google Play Developer API ve web OAuth istemcisi oluşturulur. Kullanıcı Google üzerinden [androidpublisher kapsamına](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.listings/update) onay verir. Diğer seçenek, Play Console → Kullanıcılar ve izinler bölümünden uygulamaya özel bir hizmet hesabı davet etmektir. | Paket adı. Listeleme, test ve üretim işlemleri için ayrı Play Console izinleri gerekir. |
+| [Apple App Store](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/) | App Store Connect → Users and Access → Integrations → App Store Connect API. Ekip anahtarı için Key ID, Issuer ID ve yalnızca bir kez indirilebilen özel .p8 dosyası. Ekip anahtarı tüm uygulamaları kapsar. Kullanıcıya özel anahtarlar kullanıcının erişimiyle sınırlıdır ve [farklı JWT alanları](https://developer.apple.com/documentation/AppStoreConnectAPI/generating-tokens-for-api-requests) kullanır. | Sayısal App Store Connect uygulama kimliği ve Bundle ID. İşleme uygun rol seçilir. |
+| [Samsung Galaxy Store](https://developer.samsung.com/galaxy-store/galaxy-store-developer-api/create-an-access-token.html) | Seller Portal → Assistance → API Service. Content Publish yetkili hizmet hesabının ID’si ve JWT için özel anahtarı. Kısa süreli erişim belirteci sunucuda oluşturulur. | [contentId](https://developer.samsung.com/galaxy-store/galaxy-store-developer-api/content-publish-api/view-sellers-app-details.html) ve Android paket adı. |
+| [Huawei AppGallery](https://developer.huawei.com/consumer/en/doc/appgallery-connect-guides/agcapi-getstarted-0000001111845114/) | Üçüncü taraf platformlar için yetkilendirilmiş OAuth istemcisi ve yayın kapsamı önerilir. Doğrudan sunucu bağlantısında yetkili Service Account dosyasındaki key_id ve private_key kullanılır. Eski API Client erişimlerinde client_id ve client_secret bulunur. | AppGallery Connect App ID, proje ve paket adı. |
+| [Xiaomi](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=1134) | Çin otomatik yayın arayüzünde geliştirici e-postası, API’ye özgü özel anahtar ve sağlayıcının açık anahtarı kullanılır. [Global GetApps](https://global.developer.mi.com/) erişimini ayrıca doğrulayın. | Bölge ve paket adı. |
+| [OPPO App Market](https://open.oppomobile.com/product/page?page_name=appstore) | Bölgesel yayıncı onayını ve uygulama dağıtım API’sine erişimi doğrulayın. OPPO’nun hesabınız için verdiği yayın sözleşmesindeki kimlik bilgileri geçerlidir. Bildirim veya sürüm sorgulama anahtarını yayın yetkisi saymayın. | Bölge, paket adı ve mağaza uygulama kimliği. |
+| [vivo App Store](https://exbps-vivofs-asia.vivoglobal.com/ZDDi1WlyKt3GqD2d/developer/common/2024/10/22/1033333530047807488.pdf) | vivo iş geliştirme ekibinden Open API ve Publishing API erişimi alın. İstekler platformdaki Access Key ve Access Secret ile imzalanır. | Paket adı ve işlemin gerektirdiği mağaza kimliği. |
+| [HONOR App Market](https://developer.honor.com/cn/doc/guides/101360) | Çin Publish API ve [uluslararası hesap uygunluğu](https://developer.honor.com/en/doc/guides/101205) ayrı değerlendirilir. Bölgesel yayın erişimini ve kimlik bilgisi türünü hesap yöneticisiyle doğrulayın. | Bölge, App ID ve paket adı. |
+
+## Gizli bilgiler
+
+Mağaza parolaları, iki faktörlü giriş kodları, doğrulayıcı kurulum karekodları, kurtarma kodları ve tarayıcı çerezleri geliştirici hesabında kalır. Sağlayıcı OAuth destekliyorsa kullanıcı izni doğrudan sağlayıcıya verir. Bir özel anahtar gerektiğinde, anahtarı yalnızca yetkili sunucunun erişebildiği güvenli bir depoda tutun. GitHub Pages, kaynak kod, iş akışı çıktıları, tarayıcı depolaması ve hesap etiketleri bu iş için uygun değildir.
+
+İlk uygulama kaydı, sözleşmeler, kimlik beyanları ve bazı inceleme adımları için mağaza konsoluna gitmek gerekebilir. Otomasyonun gerçek kapsamı için [bağlantı durumlarına](connectors/README.md) bakın.

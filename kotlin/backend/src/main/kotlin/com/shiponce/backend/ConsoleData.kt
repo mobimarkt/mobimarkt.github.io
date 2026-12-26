@@ -12,10 +12,19 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
         buildJsonObject {
             put("demoAvailable",settings.demo)
             put("oidcAvailable",auth.enabled)
+            if (auth.enabled) {
+                put("turnstileSiteKey", auth.options.siteKey)
+                put("loginOrigin", auth.loginOrigin)
+            }
             if(country!=null)put("currency",com.shiponce.contracts.marketCurrency(country))
             if(session!=null) {
                 put("name",session.name)
                 put("demo",session.demo)
+                if (!session.demo) {
+                    put("email", session.email)
+                    put("home", db.query("""SELECT slug FROM console_accounts a JOIN workspaces w ON w.id=a.home
+                        WHERE a.subject=?""", session.subject) { it.getString("slug") }.firstOrNull().orEmpty())
+                }
                 val records=db.query("""SELECT data FROM workspaces WHERE (data->>'demo')::boolean=? AND EXISTS (
                     SELECT 1 FROM jsonb_array_elements(data->'members') member WHERE member->>'subject'=?) ORDER BY slug LIMIT 50""",
                     session.demo,session.subject){it.json()}
@@ -62,7 +71,7 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
             db.limits("demo-console:$peer",30,60)
             seed(db,subject,"Demo operator",true,"Studio Workspace",true)
         }
-        return auth.session(subject,"Demo operator","",true) to workspace.text("slug")
+        return auth.demoSession(subject) to workspace.text("slug")
     }
 
     fun savePlanner(cookie: String?, slug: String, project: UUID, plan: PublishingPlan) =
@@ -145,6 +154,19 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
             run(db,org,actor)
         }
     }
+}
+
+internal fun Connection.personalWorkspace(subject: String, actor: String): String {
+    // Serialize parallel callbacks for one issuer/subject. Email is never an account key.
+    query("SELECT pg_advisory_xact_lock(hashtextextended(?, 1))", subject) { true }
+    val existing = query("""UPDATE console_accounts AS account SET last_sign_in=now()
+        FROM workspaces w WHERE account.subject=? AND account.home=w.id RETURNING w.slug""", subject) {
+        it.getString("slug")
+    }.singleOrNull()
+    if (existing != null) return existing
+    val workspace = seed(this, subject, actor, false, "Personal workspace", false)
+    execute("INSERT INTO console_accounts(subject,home) VALUES (?,?)", subject, checkedUuid(workspace.text("id")))
+    return workspace.text("slug")
 }
 
 private fun seed(db:Connection,subject:String,actor:String,demo:Boolean,name:String,fixture:Boolean):JsonObject{

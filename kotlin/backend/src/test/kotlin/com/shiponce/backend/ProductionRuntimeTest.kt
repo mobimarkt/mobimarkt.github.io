@@ -61,7 +61,9 @@ class ProductionRuntimeTest {
             db.execute("INSERT INTO deployment_jobs(id, org_id, release_id, target_id, state) VALUES (?,?,?,?,'QUEUED')",
                 job, org, UUID.randomUUID(), UUID.randomUUID())
         }
-        val owner = ConsoleAuth(pg, settings).session("fixture:owner", "Owner", "", false)
+        val owner = opaque()
+        pg.transaction { it.execute("""INSERT INTO sessions(token_hash,subject,name,email,demo,expires,mfa_at)
+            VALUES (?, 'fixture:owner','Owner','',false,now()+interval '1 hour',now())""",digest(owner)) }
         testApplication {
             application { launchShipOnce(settings, pg) }
             val session = client.get("/api/console/session") { cookie("shiponce_session", demoCookie) }

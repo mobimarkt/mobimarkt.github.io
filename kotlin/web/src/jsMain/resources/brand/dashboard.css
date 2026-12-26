@@ -50,7 +50,20 @@
 .pd-brand img { width: 33px; height: 33px; }
 .pd-tools { display: flex; align-items: center; gap: 18px; margin-left: auto; }
 .pd-tools a { font-weight: 600; padding: 8px; border-radius: 6px; }
-.pd .pd-login { color: var(--blue); }
+.pd .pd-login { display:flex; justify-content:center; font-weight:600; padding:9px 16px; border-radius:22px; color:white; background:var(--blue); }
+.pd .pd-login:hover:not(:disabled) { background:#104fae; color:white; }
+.account-entry, .account-form, .account-proof { display:grid; gap:14px; text-align:left; min-width:0; }
+.account-entry { font-size:15px; line-height:1.55; }
+.workspace .side small { overflow-wrap:anywhere; }
+.workspace .editor a .pd-icon { vertical-align:middle; margin-left:6px; }
+.account-entry .account-proof { padding:14px 16px; border-radius:12px; color:#194e9b; background:#eff5ff; gap:4px; }
+.account-entry .account-proof small { color:#324e75; font-size:14px; }
+.account-entry .account-challenge { width:100%; min-height:65px; }
+.account-entry .account-toggle, .account-entry .account-submit { display:flex; align-items:center; justify-content:center; font:inherit; font-weight:600; cursor:pointer; min-height:42px; padding:9px 20px; border-radius:24px; border:none; color:#165cc6; background:transparent; }
+.account-entry .account-submit { background:#165cc6; color:white; }
+.account-entry .account-submit:disabled { cursor:default; opacity:.55; }
+.account-entry .account-submit:hover:not(:disabled) { color:white; background:#104fae; }
+.account-entry .account-toggle:hover:not(:disabled) { background:#f0f5ff; }
 .pd-language { padding-left: 20px; border-left: 1px solid var(--edge); display: flex; align-items: center; gap: 4px; color: var(--body); }
 .pd-language .field span,.pd-actions .field span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .pd-language .field select,.pd-actions .field select { color: var(--body); font-weight: 500; font-size: 14px; min-height: 30px; padding: 2px; border: 0; cursor: pointer; background: transparent; }
@@ -248,8 +261,8 @@
   .pd-top { padding-right: 8px; }
   .pd-language { border: 0; padding-left: 0; }
   .pd-language .field select { font-size: 12px; max-width: 77px; }
-  .pd .pd-login { position: absolute; right: 8px; top: 61px; font-size: 12px; }
-  .pd-full:has(.pd-login) .pd-main { padding-top: 40px; }
+  .pd .pd-login { padding:7px 11px; font-size:12px; }
+  .pd-tools a[aria-label=GitHub],.pd-tools > .pd-icon-button { display:none; }
   .pd-modal { padding: 20px; }
   .pd-modal[open] { gap: 12px; }
 }

@@ -166,6 +166,9 @@ internal fun LocalDashboard(pages: Boolean, language: (String) -> Unit) {
         }
         planner
     }
+    LaunchedEffect(Unit) {
+        if (pages && requestedAccount().isNotBlank()) board.open("console")
+    }
     LaunchedEffect(board, board.page, board.store, board.version) {
         runCatching {
             window.sessionStorage.setItem(key + ":" + board.app.id, board.store.id + "/" + board.page + "/" + board.version)

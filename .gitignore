@@ -26,3 +26,5 @@ kotlin/local.properties
 *service_account*.json
 google-services.json
 GoogleService-Info.plist
+*.token
+*.secret

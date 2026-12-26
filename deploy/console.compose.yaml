@@ -1,0 +1,62 @@
+name: shiponce-console
+services:
+  console:
+    build:
+      context: ..
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8180:8180"
+    environment:
+      SHIPONCE_DEMO: "0"
+      SHIPONCE_ORIGIN: ${SHIPONCE_ORIGIN:?Set the HTTPS console origin}
+      SHIPONCE_PAGES_ORIGIN: ${SHIPONCE_PAGES_ORIGIN-https://shiponce.github.io}
+      DATABASE_URL: ${DATABASE_URL:?Use a dedicated PostgreSQL database}
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set the exact issuer URL}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-shiponce}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OIDC client secret}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set the public widget key}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set the server-side widget secret}
+    volumes:
+      - private-files:/data
+
+  # Optional when an existing identity provider supplies verified pwd + otp claims.
+  identity:
+    profiles: [keycloak]
+    image: quay.io/keycloak/keycloak:26.8.3
+    restart: unless-stopped
+    command: ["start", "--import-realm"]
+    ports:
+      - "127.0.0.1:8181:8080"
+    environment:
+      KC_HOSTNAME: ${SHIPONCE_IDENTITY_ORIGIN:-}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_DB: postgres
+      KC_DB_URL: ${KC_DB_URL:-}
+      KC_DB_USERNAME: ${KC_DB_USERNAME:-}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:-}
+      SHIPONCE_ORIGIN: ${SHIPONCE_ORIGIN}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      SHIPONCE_SMTP_HOST: ${SHIPONCE_SMTP_HOST:-}
+      SHIPONCE_SMTP_PORT: ${SHIPONCE_SMTP_PORT:-587}
+      SHIPONCE_SMTP_USER: ${SHIPONCE_SMTP_USER:-}
+      SHIPONCE_SMTP_PASSWORD: ${SHIPONCE_SMTP_PASSWORD:-}
+      SHIPONCE_SMTP_FROM: ${SHIPONCE_SMTP_FROM:-}
+    volumes:
+      - ./identity/shiponce-realm.json:/opt/keycloak/data/import/shiponce-realm.json:ro
+
+  tunnel:
+    profiles: [tunnel]
+    image: ${SHIPONCE_CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/tunnel_token"]
+    secrets:
+      - tunnel_token
+    depends_on:
+      - console
+
+volumes:
+  private-files:
+secrets:
+  tunnel_token:
+    file: ${SHIPONCE_TUNNEL_TOKEN_FILE:-/run/secrets/shiponce-tunnel.token}
