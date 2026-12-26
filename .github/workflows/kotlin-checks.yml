@@ -32,6 +32,25 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Validate the tunnel profile with synthetic settings
+        env:
+          SHIPONCE_ORIGIN: https://console.example.org
+          OIDC_ISSUER: https://identity.example.org/realms/shiponce
+          OIDC_CLIENT_SECRET: fixture
+          TURNSTILE_SITE_KEY: fixture
+          TURNSTILE_SECRET_KEY: fixture
+          SHIPONCE_TUNNEL_TOKEN_FILE: /tmp/shiponce-fixture.token
+        run: |
+          set -euo pipefail
+          docker compose -f deploy/console.compose.yaml --profile tunnel config --format json |
+            jq -e '.services.tunnel as $t |
+              $t.depends_on.console.condition == "service_healthy" and
+              ($t.ports // [] | length) == 0 and $t.read_only == true and
+              $t.secrets[0].source == "tunnel_token" and
+              $t.command[-2:] == ["--token-file", "/run/secrets/tunnel_token"] and
+              $t.healthcheck.test[-1] == "ready" and
+              .services.console.ports[0].host_ip == "127.0.0.1" and
+              .services.console.environment.SHIPONCE_DEMO == "0"' >/dev/null
       - run: kotlin/gradlew -p kotlin -PserverOnly :backend:installDist :web:pagesDistribution :tools:installDist --no-daemon
       - run: |
           export SHIPONCE_BROWSER_EXECUTABLE="$(command -v google-chrome)"

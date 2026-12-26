@@ -13,3 +13,6 @@ kotlin/local.properties
 **/*.p12
 **/*.pem
 **/*.key
+**/*.token
+**/*.secret
+**/.env*
