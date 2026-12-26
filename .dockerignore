@@ -1,0 +1,14 @@
+*
+!kotlin/
+**/.gradle
+**/.kotlin
+**/.idea
+**/build
+**/xcuserdata
+kotlin/local.properties
+**/*.keystore
+**/*.jks
+**/*.p8
+**/*.p12
+**/*.pem
+**/*.key

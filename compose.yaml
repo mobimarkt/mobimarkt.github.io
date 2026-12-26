@@ -1,0 +1,30 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: shiponce
+      POSTGRES_USER: shiponce
+      POSTGRES_PASSWORD: shiponce-local
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shiponce -d shiponce"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    volumes:
+      - database:/var/lib/postgresql/data
+  shiponce:
+    build: .
+    environment:
+      DATABASE_URL: postgres://shiponce:shiponce-local@postgres:5432/shiponce
+      SHIPONCE_DEMO: "1"
+      SHIPONCE_ORIGIN: http://localhost:8180
+    ports:
+      - "127.0.0.1:8180:8180"
+    volumes:
+      - private-files:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  database:
+  private-files:

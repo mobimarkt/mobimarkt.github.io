@@ -1,0 +1,116 @@
+name: Kotlin platform checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web-and-api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: shiponce
+          POSTGRES_USER: shiponce
+          POSTGRES_PASSWORD: shiponce-test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shiponce -d shiponce"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      DATABASE_URL: postgres://shiponce:shiponce-test@127.0.0.1:5432/shiponce
+      SHIPONCE_DEMO: "1"
+      SHIPONCE_ORIGIN: http://localhost:8180
+      SHIPONCE_TEST_ORIGIN: http://localhost:8180
+      SHIPONCE_TEST_DATABASE_URL: postgres://shiponce:shiponce-test@127.0.0.1:5432/shiponce
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - run: kotlin/gradlew -p kotlin -PserverOnly :backend:installDist :web:pagesDistribution :tools:installDist --no-daemon
+      - run: |
+          export SHIPONCE_BROWSER_EXECUTABLE="$(command -v google-chrome)"
+          kotlin/backend/build/install/backend/bin/backend > ktor-test.log 2>&1 &
+          service=$!
+          trap 'kill "$service" 2>/dev/null || true' EXIT
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8180/readyz
+          kotlin/gradlew -p kotlin -PserverOnly :backend:test :tools:test --no-daemon
+      - name: Package the tested static site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: kotlin/web/build/pages
+  pages:
+    needs: web-and-api
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: publish
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Ensure Android SDK 37 is installed
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"
+          fi
+      - run: kotlin/gradlew -p kotlin :androidApp:assembleDebug :androidApp:bundleRelease --no-daemon
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: echo "JAVA_HOME=$(/usr/libexec/java_home -v 21)" >> "$GITHUB_ENV"
+      - name: Build iOS simulator app
+        run: >
+          xcodebuild -project kotlin/iosApp/ShipOnce.xcodeproj -scheme ShipOnce
+          -destination 'generic/platform=iOS Simulator' -configuration Debug
+          -derivedDataPath "$RUNNER_TEMP/shiponce-simulator" CODE_SIGNING_ALLOWED=NO build
+      - name: Package iOS simulator app
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: >
+          ditto -c -k --sequesterRsrc --keepParent
+          "$RUNNER_TEMP/shiponce-simulator/Build/Products/Debug-iphonesimulator/ShipOnce.app"
+          "$RUNNER_TEMP/ShipOnce-iOS-Simulator.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: shiponce-ios-simulator
+          path: ${{ runner.temp }}/ShipOnce-iOS-Simulator.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build unsigned iOS device archive
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: >
+          xcodebuild -project kotlin/iosApp/ShipOnce.xcodeproj -scheme ShipOnce
+          -destination 'generic/platform=iOS' -configuration Release
+          -archivePath "$RUNNER_TEMP/ShipOnce-iOS-Unsigned.xcarchive"
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO archive
+      - name: Package iOS device archive
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: >
+          ditto -c -k --sequesterRsrc --keepParent
+          "$RUNNER_TEMP/ShipOnce-iOS-Unsigned.xcarchive"
+          "$RUNNER_TEMP/ShipOnce-iOS-Unsigned.xcarchive.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: shiponce-ios-unsigned-archive
+          path: ${{ runner.temp }}/ShipOnce-iOS-Unsigned.xcarchive.zip
+          if-no-files-found: error
+          retention-days: 7

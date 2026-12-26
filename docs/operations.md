@@ -1,0 +1,40 @@
+# Operations
+
+## Build and run
+
+```sh
+kotlin/gradlew -p kotlin -PserverOnly :web:jsBrowserDistribution :backend:installDist :tools:installDist
+docker compose up --build
+```
+
+The Compose example binds only localhost and creates a labelled PostgreSQL demo. It is suitable for local tests. Stop it with `docker compose down`. The production image uses a JVM and serves Kotlin/JS files and API from one Ktor process.
+
+Ktor can terminate HTTPS directly. Set `SHIPONCE_TLS_KEYSTORE` to a private PKCS#12 file, `SHIPONCE_TLS_KEYSTORE_PASSWORD` through the runtime secret environment, and `SHIPONCE_TLS_KEY_ALIAS` to the certificate's key alias. The default alias is `localhost`. Match `SHIPONCE_ORIGIN` to the HTTPS URL and use `SHIPONCE_KTOR_HOST=127.0.0.1` for a loopback deployment.
+
+## Upgrading a self-hosted instance to ShipOnce
+
+1. Back up PostgreSQL and private media. Stop the previous workers and web service before switching over. Preserve the deployed database, roles and mounted volumes. The Compose defaults provision a new demo.
+2. In an existing database, rename the application's previous migration history table to `shiponce_schema_history` before first startup. Keep its rows, versions and checksums intact. Skip this step on a new database.
+3. Map the deployment settings and secrets to the `SHIPONCE_` names in `.env.example`. Point `SHIPONCE_DATA_DIR` at the existing private volume or continue using the existing private bucket. For previously encrypted AI credentials, set `SHIPONCE_AI_CONTEXT_PURPOSE` to the exact purpose used when they were encrypted. Keep the same KMS key and identity bindings.
+4. Set `SHIPONCE_ORIGIN` to the Ktor service address, update OIDC redirects and sign in again. The static planner at `https://shiponce.github.io/` has separate browser storage. Local drafts do not transfer across origins.
+
+## Production prerequisites
+
+1. Set SHIPONCE_DEMO=0 and serve HTTPS with the exact SHIPONCE_ORIGIN value. Register the requested domain with DNS and route it to the authorized hosting environment. Provide a separate PostgreSQL instance, backups and protected egress.
+2. Configure a trusted OIDC issuer and client with `/auth/callback`. The service validates discovery, PKCE, nonce, audience and RS256 ID token signature. Configure an upstream country header only when the gateway overwrites untrusted values.
+3. Set a private S3 bucket or durable private filesystem volume. Configure a trusted sandboxed signature/identifier inspector. Unknown signatures remain in structure-only state and cannot pass live release preflight.
+4. Grant the service identity the specific KMS operations for SHIPONCE_AI_KMS_KEY_ID. Users enter their keys in the AI settings themselves. The provider charges usage on the user's account.
+5. Enable Stripe in test mode first. Create the corresponding recurring Prices and map `solo.month.USD`, `solo.year.USD`, and other enabled SKU strings to actual IDs. Register `/api/webhooks/stripe` for checkout and subscription updates. Checkout refuses a mismatch between displayed currency, amount or interval and the configured Price. Configure tax and commercial policy in the merchant account before live activation.
+6. Certify each target connector against an eligible account and its test app. Do not treat simulated results as live provider status.
+
+## Validation
+
+Run `kotlin/gradlew -p kotlin :backend:test :web:jsBrowserDistribution :androidApp:assembleDebug`. Set `SHIPONCE_TEST_DATABASE_URL` to a disposable PostgreSQL database for startup and authorization integration tests. The test role needs permission to create schemas. For the browser and mobile workflows, start the compiled backend in an isolated demo environment and set `SHIPONCE_TEST_ORIGIN` and `SHIPONCE_BROWSER_EXECUTABLE` before running `:backend:test` again. Set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` if you already have the selected browser.
+
+Use `/healthz` to check that the Ktor process is responding. Use `/readyz` before routing traffic. It returns HTTP 503 when PostgreSQL or the web distribution is unavailable. Provider and account checks are part of environment validation.
+
+Startup applies pending SQL migrations within a PostgreSQL transaction and records each checksum in `shiponce_schema_history`. The first upgraded process records the existing idempotent migrations. Add new migrations to the end of the migration list and keep applied SQL files intact. Back up the database before a schema upgrade and test the upgrade against a copy of the staging data.
+
+When `SHIPONCE_DEMO=0`, previous demo sessions cannot authenticate. Demo jobs already in the database stay in the queue until a demo-enabled instance processes them. Keep production and demo data in separate databases.
+
+Back up PostgreSQL and object storage together. Restore into staging before opening traffic. Production backups, hosted identity, Stripe webhooks, AI providers and store permissions require environment-level verification.

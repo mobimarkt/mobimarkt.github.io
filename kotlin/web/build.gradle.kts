@@ -1,0 +1,37 @@
+plugins {
+    kotlin("multiplatform")
+    kotlin("plugin.compose")
+    kotlin("plugin.serialization")
+}
+
+// Only the static build opts out of Ktor. Relative assets also work in forks and subdirectories.
+tasks.register<Sync>("pagesDistribution") {
+    dependsOn("jsBrowserDistribution")
+    from(layout.buildDirectory.dir("dist/js/productionExecutable")) {
+        include("index.html", "platform.css", "shiponce.js", "favicon.ico", "brand/**")
+        filteringCharset = "UTF-8"
+        filesMatching("index.html") {
+            filter { line: String ->
+                line.replace("""<base href="/">""", """<base href="./" data-pages="true">
+  <link rel="canonical" href="https://shiponce.github.io/">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'self'">""")
+            }
+        }
+    }
+    into(layout.buildDirectory.dir("pages"))
+}
+kotlin {
+    js {
+        browser {
+            commonWebpackConfig { outputFileName = "shiponce.js" }
+        }
+        binaries.executable()
+    }
+    sourceSets.jsMain.dependencies {
+        implementation(project(":contracts"))
+        implementation("org.jetbrains.compose.html:html-core:1.12.1")
+        implementation("org.jetbrains.compose.runtime:runtime:1.12.1")
+        implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+        implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    }
+}
