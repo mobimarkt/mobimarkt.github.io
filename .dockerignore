@@ -1,12 +1,13 @@
 *
-!kotlin/
-**/*_[Ss]ecrets.txt
+!client/
+!server/
+**/.dart_tool
+server/.*/
 **/.gradle
-**/.kotlin
 **/.idea
 **/build
 **/xcuserdata
-kotlin/local.properties
+**/local.properties
 **/*.keystore
 **/*.jks
 **/*.p8
@@ -16,3 +17,5 @@ kotlin/local.properties
 **/*.token
 **/*.secret
 **/.env*
+**/*service-account*.json
+**/*service_account*.json

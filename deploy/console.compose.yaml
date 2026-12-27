@@ -1,4 +1,4 @@
-name: shiponce-console
+name: mobimarkt-console
 services:
   console:
     build:
@@ -7,15 +7,15 @@ services:
     ports:
       - "127.0.0.1:8180:8180"
     environment:
-      SHIPONCE_DEMO: "0"
-      SHIPONCE_ORIGIN: ${SHIPONCE_ORIGIN:?Set the HTTPS console origin}
-      SHIPONCE_PAGES_ORIGIN: ${SHIPONCE_PAGES_ORIGIN-https://shiponce.github.io}
+      MOBIMARKT_DEMO: "0"
+      MOBIMARKT_ORIGIN: ${MOBIMARKT_ORIGIN:?Set the HTTPS console origin}
+      MOBIMARKT_PAGES_ORIGIN: ${MOBIMARKT_PAGES_ORIGIN-https://mobimarkt.github.io}
       DATABASE_URL: ${DATABASE_URL:?Use a dedicated PostgreSQL database}
       OIDC_ISSUER: ${OIDC_ISSUER:?Set the exact issuer URL}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-shiponce}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-mobimarkt}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OIDC client secret}
     healthcheck:
-      test: ["CMD", "java", "-Xmx48m", "-cp", "/app/backend/lib/*", "com.shiponce.backend.ConsoleProbe"]
+      test: ["CMD", "/app/probe"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -33,22 +33,22 @@ services:
     ports:
       - "127.0.0.1:8181:8080"
     environment:
-      KC_HOSTNAME: ${SHIPONCE_IDENTITY_ORIGIN:-}
+      KC_HOSTNAME: ${MOBIMARKT_IDENTITY_ORIGIN:-}
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_DB: postgres
       KC_DB_URL: ${KC_DB_URL:-}
       KC_DB_USERNAME: ${KC_DB_USERNAME:-}
       KC_DB_PASSWORD: ${KC_DB_PASSWORD:-}
-      SHIPONCE_ORIGIN: ${SHIPONCE_ORIGIN}
+      MOBIMARKT_ORIGIN: ${MOBIMARKT_ORIGIN}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
-      SHIPONCE_SMTP_HOST: ${SHIPONCE_SMTP_HOST:-}
-      SHIPONCE_SMTP_PORT: ${SHIPONCE_SMTP_PORT:-587}
-      SHIPONCE_SMTP_USER: ${SHIPONCE_SMTP_USER:-}
-      SHIPONCE_SMTP_PASSWORD: ${SHIPONCE_SMTP_PASSWORD:-}
-      SHIPONCE_SMTP_FROM: ${SHIPONCE_SMTP_FROM:-}
+      MOBIMARKT_SMTP_HOST: ${MOBIMARKT_SMTP_HOST:-}
+      MOBIMARKT_SMTP_PORT: ${MOBIMARKT_SMTP_PORT:-587}
+      MOBIMARKT_SMTP_USER: ${MOBIMARKT_SMTP_USER:-}
+      MOBIMARKT_SMTP_PASSWORD: ${MOBIMARKT_SMTP_PASSWORD:-}
+      MOBIMARKT_SMTP_FROM: ${MOBIMARKT_SMTP_FROM:-}
     volumes:
-      - ./identity/shiponce-realm.json:/opt/keycloak/data/import/shiponce-realm.json:ro
+      - ./identity/mobimarkt-realm.json:/opt/keycloak/data/import/mobimarkt-realm.json:ro
 
 volumes:
   private-files:

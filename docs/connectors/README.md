@@ -4,8 +4,8 @@ Candidate formats are subject to app type, eligibility and current provider rule
 
 | Store | Readiness | Evidence |
 |---|---|---|
-| Google Play | ShipOnce package access pending | [Google Play](google-play/evidence.md) |
-| Apple App Store | ShipOnce bundle access pending | [Apple App Store](apple/evidence.md) |
+| Google Play | Mobimarkt package access pending | [Google Play](google-play/evidence.md) |
+| Apple App Store | Mobimarkt bundle access pending | [Apple App Store](apple/evidence.md) |
 | Samsung Galaxy Store | Documented | [Samsung Galaxy Store](samsung/evidence.md) |
 | Huawei AppGallery | Documented, primary details require portal confirmation | [Huawei AppGallery](huawei/evidence.md) |
 | Xiaomi GetApps | Access pending | [Xiaomi GetApps](xiaomi/evidence.md) |

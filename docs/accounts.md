@@ -1,6 +1,8 @@
-# ShipOnce Console accounts
+> Historical reference for the previous release. Use the repository README for supported Flutter and Dart features and commands.
 
-ShipOnce has two separate data locations. The public planner holds local drafts in the current browser. The account console runs on an HTTPS Ktor host with PostgreSQL. It creates an empty personal workspace after the first successful two-factor login. It never uploads local plans during login. Keep the Pages origin dedicated to trusted projects. All scripts on that origin can access the planner's local data. The console serves private data and session cookies on its own host.
+# Mobimarkt Console accounts
+
+Mobimarkt has two separate data locations. The public planner holds local drafts in the current browser. The account console runs on an HTTPS Dart host with PostgreSQL. It creates an empty personal workspace after the first successful two-factor login. It never uploads local plans during login. Keep the Pages origin dedicated to trusted projects. All scripts on that origin can access the planner's local data. The console serves private data and session cookies on its own host.
 
 ## Use an account
 
@@ -12,23 +14,23 @@ ShipOnce has two separate data locations. The public planner holds local drafts 
 
 ## Run the console
 
-Choose a stable HTTPS console host distinct from GitHub Pages, e.g. `https://console.example.org`. You can keep `https://shiponce.github.io/` as the entry point. Its DNS remains with GitHub.
+Choose a stable HTTPS console host distinct from GitHub Pages, e.g. `https://console.example.org`. You can keep `https://mobimarkt.github.io/` as the entry point. Its DNS remains with GitHub.
 
 Set environment variables through a private server secret manager. Use a dedicated PostgreSQL database, restrict its network access, protect backups and configure TLS for remote connections. The root Compose example is a local demo. Use [the console configuration](../deploy/console.compose.yaml) for accounts.
 
 | Variable | Meaning |
 | --- | --- |
-| `SHIPONCE_ORIGIN` | HTTPS console origin without a path or trailing slash |
-| `SHIPONCE_DEMO` | `0` in production. The dedicated Compose file sets it explicitly |
+| `MOBIMARKT_ORIGIN` | HTTPS console origin without a path or trailing slash |
+| `MOBIMARKT_DEMO` | `0` in production. The dedicated Compose file sets it explicitly |
 | `DATABASE_URL` | Private PostgreSQL URL with a dedicated role |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Trusted issuer and confidential web client |
-| `SHIPONCE_PAGES_ORIGIN` | `https://shiponce.github.io` when login begins on Pages. Set to an empty value for a standalone console |
+| `MOBIMARKT_PAGES_ORIGIN` | `https://mobimarkt.github.io` when login begins on Pages. Set to an empty value for a standalone console |
 
 The console address appears in the public browser build. Keep database access, management endpoints and private credentials outside Pages settings. Do not log form bodies, cookie values, authorization codes or keys.
 
 ### Identity provider
 
-Register the single redirect URI `<SHIPONCE_ORIGIN>/auth/callback`. Require authorization code flow with S256 PKCE, RS256 ID tokens, email verification, self-registration with `prompt=create`, and fresh password plus authenticator OTP at each login. Return signed `email`, boolean `email_verified`, `auth_time` and an `amr` array containing `pwd` and `otp` from the completed authentication steps. Do not populate these claims with constants or user-editable profile fields. Ensure the issuer supports client secret POST. A provider with different MFA semantics needs a verified integration before enabling login.
+Register the single redirect URI `<MOBIMARKT_ORIGIN>/auth/callback`. Require authorization code flow with S256 PKCE, RS256 ID tokens, email verification, self-registration with `prompt=create`, and fresh password plus authenticator OTP at each login. Return signed `email`, boolean `email_verified`, `auth_time` and an `amr` array containing `pwd` and `otp` from the completed authentication steps. Do not populate these claims with constants or user-editable profile fields. Ensure the issuer supports client secret POST. A provider with different MFA semantics needs a verified integration before enabling login.
 
 For an existing provider, start the console behind your HTTPS reverse proxy.
 
@@ -36,18 +38,18 @@ For an existing provider, start the console behind your HTTPS reverse proxy.
 docker compose -f deploy/console.compose.yaml up -d --build console
 ```
 
-For a new Keycloak instance, use the optional `keycloak` profile and the [ShipOnce realm](../deploy/identity/shiponce-realm.json). Set `SHIPONCE_IDENTITY_ORIGIN` to the public HTTPS identity host, `OIDC_ISSUER` to that origin plus `/realms/shiponce`, and `OIDC_CLIENT_ID=shiponce`. Set a generated OIDC client secret. Supply a separate database with `KC_DB_URL` (JDBC PostgreSQL), `KC_DB_USERNAME` and `KC_DB_PASSWORD`. Set `SHIPONCE_SMTP_HOST`, `SHIPONCE_SMTP_PORT`, `SHIPONCE_SMTP_FROM`, `SHIPONCE_SMTP_USER` and `SHIPONCE_SMTP_PASSWORD` for authenticated STARTTLS delivery. The import runs for a new realm. Apply configuration changes explicitly to existing realms.
+For a new Keycloak instance, use the optional `keycloak` profile and the [Mobimarkt realm](../deploy/identity/mobimarkt-realm.json). Set `MOBIMARKT_IDENTITY_ORIGIN` to the public HTTPS identity host, `OIDC_ISSUER` to that origin plus `/realms/mobimarkt`, and `OIDC_CLIENT_ID=mobimarkt`. Set a generated OIDC client secret. Supply a separate database with `KC_DB_URL` (JDBC PostgreSQL), `KC_DB_USERNAME` and `KC_DB_PASSWORD`. Set `MOBIMARKT_SMTP_HOST`, `MOBIMARKT_SMTP_PORT`, `MOBIMARKT_SMTP_FROM`, `MOBIMARKT_SMTP_USER` and `MOBIMARKT_SMTP_PASSWORD` for authenticated STARTTLS delivery. The import runs for a new realm. Apply configuration changes explicitly to existing realms.
 
 ```sh
 docker compose -f deploy/console.compose.yaml --profile keycloak up -d --build
 ```
 
-The services bind to loopback ports 8180 and 8181. Forward HTTPS to the matching service through a trusted proxy that overwrites forwarded headers. Keep identity administration and the master realm private. Restrict public identity routes to the required ShipOnce realm and resources. Exclude login, callbacks and private responses from caches. Rate-limit login, registration and verification at the edge.
+The services bind to loopback ports 8180 and 8181. Forward HTTPS to the matching service through a trusted proxy that overwrites forwarded headers. Keep identity administration and the master realm private. Restrict public identity routes to the required Mobimarkt realm and resources. Exclude login, callbacks and private responses from caches. Rate-limit login, registration and verification at the edge.
 
 ### GitHub Pages
 
 1. Deploy the console, verify `/readyz` and confirm that the anonymous `/api/console/session` response shows the expected login origin, OIDC enabled, demo mode disabled and no workspaces.
-2. Set the public GitHub Actions variable `SHIPONCE_CONSOLE_ORIGIN` to the same HTTPS address as `SHIPONCE_ORIGIN`. Rebuild the Pages workflow. It checks the anonymous session and readiness before deployment. Clear the variable and rebuild to keep the planner available without sign-in.
+2. Set the public GitHub Actions variable `MOBIMARKT_CONSOLE_ORIGIN` to the same HTTPS address as `MOBIMARKT_ORIGIN`. Rebuild the Pages workflow. It checks the anonymous session and readiness before deployment. Clear the variable and rebuild to keep the planner available without sign-in.
 3. Complete registration and two independent sign-ins on a test account. Confirm login fails if either factor is missing, logout revokes the session and another account cannot see the project.
 
 The Pages form posts the requested action, destination, email and any registration details to `/auth/start`. The email is passed to the issuer as an OIDC login hint. Redact query strings from identity logs. Registration records are bound to the verified subject and email before the first two-factor sign-in. Pending profiles expire after one day. Company details are self-reported and confer no additional privileges. Only this route accepts the configured Pages origin. Login and registration share a limit of 30 starts per minute per network peer. With a reverse proxy the application sees the proxy address, so configure per-client limits there too.
