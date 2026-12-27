@@ -2,7 +2,7 @@
 
 The application UI runs in Kotlin Multiplatform and Compose Multiplatform. Android calls setContent in ComponentActivity. iOS renders ComposeUIViewController inside SwiftUI. The OS browser is used for first-party device pairing. Mobile endpoints do not accept builds, screenshots or generic uploads.
 
-Mobile viewers can inspect projects and store outcomes. Role-scoped editors can change existing short descriptions, full descriptions and release notes. Release managers can queue targets from an already approved release plan. Approval stays in the web console.
+All mobile sessions have read access. Owners, admins and developers can edit only the title, short description, full description and listing notes in existing locales, plus release notes before execution. Store overrides, identifiers, build and channel data, approvals and submission are read-only. The mobile API has no submission route. An existing device immediately inherits any role downgrade.
 
 ## Android
 
@@ -22,6 +22,6 @@ Open kotlin/iosApp/Mobimarkt.xcodeproj in Xcode 26 or newer. The scheme invokes 
 
 The platform checks on `main` retain the ARM64 simulator app ZIP and unsigned device archive as GitHub Actions artifacts for seven days. The device archive needs signing and export with the authorized Apple team before distribution.
 
-The public planner lives at [mobimarkt.github.io](https://mobimarkt.github.io/). Pairing requires a separate Ktor workspace. Configure the HTTPS server through the Android `mobimarktOrigin` Gradle property or `MOBIMARKT_API_ORIGIN` environment variable and the iOS `MOBIMARKT_API_ORIGIN` build setting. Without a configured server the app prompts for a workspace address. For Android emulator tests, use a debug origin such as `http://10.0.2.2:8180` with an isolated Ktor demo.
+The account entry page lives at [mobimarkt.github.io](https://mobimarkt.github.io/). Pairing requires a separate Ktor workspace. Configure the HTTPS server through the Android `mobimarktOrigin` Gradle property or `MOBIMARKT_API_ORIGIN` environment variable and the iOS `MOBIMARKT_API_ORIGIN` build setting. Without a configured server the app prompts for a workspace address. Use a trusted HTTPS account console for device pairing.
 
 Mobimarkt needs its own store records and signing configuration. The package and bundle IDs identify distinct applications from any earlier registrations. Verify access before attempting a store upload.

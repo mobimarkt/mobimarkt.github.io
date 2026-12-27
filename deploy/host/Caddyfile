@@ -1,0 +1,49 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		timeouts {
+			read_header 10s
+			idle 90s
+		}
+	}
+}
+
+# Render terminates public TLS. No private admin or management endpoints are proxied.
+:{$PORT:10000} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+	@public path /realms/mobimarkt/* /resources/*
+	handle @public {
+		request_body {
+			max_size 1MiB
+		}
+		reverse_proxy {$IDENTITY_UPSTREAM} {
+			header_up -Forwarded
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Port 443
+			header_up -Authorization
+			header_up Cookie "(^|; *)mobimarkt_(session|oidc)=[^;]*" ""
+		}
+	}
+	@private path /realms* /admin* /metrics* /health /health/* /management* /resources*
+	handle @private {
+		respond 404
+	}
+	handle {
+		header X-Frame-Options DENY
+		request_body {
+			max_size 513MiB
+		}
+		reverse_proxy {$CONSOLE_UPSTREAM} {
+			header_up -Forwarded
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Port 443
+		}
+	}
+}

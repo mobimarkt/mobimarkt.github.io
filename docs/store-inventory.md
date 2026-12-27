@@ -1,13 +1,13 @@
 # Mobimarkt uygulama listesi
 
-[GitHub Pages](https://mobimarkt.github.io/) üzerinde **Paneli keşfet** seçeneği örnek veriler ve tarayıcıdaki planlar için kullanılabilir. Gerçek uygulama kayıtları için [hesap konsolunu](accounts.md) kurun. Bu sayfadaki örneklerde kullanılan adlar ve kimlikler kurgusaldır.
+[Mobimarkt](https://mobimarkt.github.io/) giriş ve kayıt için [HTTPS hesap konsoluna](accounts.md) bağlanır. Uygulama listesi ve taslaklar yalnızca oturum açıldıktan sonra görüntülenebilir. Aşağıdaki uygulama ve kimlikler kurgusaldır.
 
 ## Bir mağazadaki uygulamaları içe aktarma
 
 1. **Bağlantılar** ekranında mağaza için bir hesap etiketi kaydedin. Aynı çalışma alanında her mağazanın bir etiketi ve bir güncel listesi bulunur. Etiketi değiştirirseniz önceki liste temizlenir. Projeler kalır.
 2. **Uygulama listesi aktar** bölümüne aşağıdaki biçimde JSON yapıştırın. Mağaza konsolundan dışa aktardığınız veriyi önce bu biçime dönüştürün. Kimlik bilgilerini, mağaza anahtarlarını veya imzalama dosyalarını eklemeyin.
 3. **Listeyi kaydet** ile o mağazanın listesini değiştirin. **Projeler** ekranında arama ve birden fazla mağaza filtresi birlikte çalışır. **Projeye aktar**, paket adı veya Bundle ID ile eşleşen tek bir projeye bağlantı ekler. Eşleşme yoksa yeni proje oluşturur. Var olan mağaza metinleri korunur.
-4. **Mağaza girişi** bölümünde dili seçin. Ortak metni kaydedip yalnızca ilgili mağazaya özel alanları değiştirin. **Sürümler** ekranında kanal seçin ve imzalı paketi kullanarak bir taslak hazırlayın. Mağazaya gönderim için resmi konsolu kullanın.
+4. **Mağaza girişi** bölümünde dili seçin. Ortak metni kaydedip yalnızca ilgili mağazaya özel alanları değiştirin. **Sürümler** ekranında kanal seçin ve imzalı paketi kullanarak bir taslak hazırlayın. [Yayın yetkilerini](publishing.md) kontrol edin. Yetkisiz hedefleri resmî konsolda tamamlayın.
 
 Örnek Google Play kaydı
 

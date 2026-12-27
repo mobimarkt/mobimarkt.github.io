@@ -12,3 +12,9 @@
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
 .bold{font-weight:750}
+
+.release-target { min-width:0; overflow-wrap:anywhere; }
+.release-target small { display:block; margin:6px 0; }
+.release-target details { margin:14px 0; }
+.release-target summary { color:#5035b2; cursor:pointer; font-weight:600; }
+.release-target details p { white-space:pre-wrap; }

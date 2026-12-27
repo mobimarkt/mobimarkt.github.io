@@ -12,7 +12,9 @@ import io.ktor.http.*
 import io.ktor.server.testing.*
 import java.net.URI
 import java.net.http.HttpRequest
+import java.nio.file.Files
 import java.nio.file.Path
+import kotlinx.serialization.json.jsonObject
 import java.time.Instant
 import java.util.Date
 import java.util.UUID
@@ -28,6 +30,24 @@ class ConsoleAccountsTest {
     private var subject = "one"
     private var nonce = ""
     private var secondsAgo = 0L
+
+    @Test fun importedRealmRequiresEnrollmentAndTwoFreshFactors() {
+        val realm = codec.parseToJsonElement(Files.readString(
+            Path.of("../../deploy/identity/mobimarkt-realm.json"))).jsonObject
+        assertTrue(realm.flag("verifyEmail"))
+        assertEquals("totp",realm.text("otpPolicyType"))
+        assertEquals("false",realm.text("otpPolicyCodeReusable"))
+        val actions = realm.arr("requiredActions").filter { it.flag("enabled") && it.flag("defaultAction") }
+        assertTrue(actions.map { it.text("providerId") }.containsAll(listOf("VERIFY_EMAIL","CONFIGURE_TOTP")))
+        val browser = realm.arr("authenticationFlows").single { it.text("alias") == realm.text("browserFlow") }
+        val steps = browser.arr("authenticationExecutions")
+        assertTrue(steps.all { it.text("requirement") == "REQUIRED" })
+        assertEquals(listOf("auth-username-password-form","auth-otp-form"),steps.map { it.text("authenticator") })
+        val methods = steps.map { step -> realm.arr("authenticatorConfig").single {
+            it.text("alias") == step.text("authenticatorConfig")
+        }.obj("config").text("default.reference.value") }
+        assertEquals(listOf("pwd","otp"),methods)
+    }
 
     // Synthetic upstream responses. Signature verification, PostgreSQL and session lookup are real.
     private fun provider(request: HttpRequest): Pair<Int, String> {
@@ -86,14 +106,14 @@ class ConsoleAccountsTest {
             suspend fun start(origin:String=options.pages, action:String="login") = http.post("/auth/start") {
                 header(HttpHeaders.Origin,origin)
                 contentType(ContentType.Application.FormUrlEncoded)
-                setBody("action=$action")
+                setBody("action=$action&email=test%40example.org&accountType=individual&fullName=Test")
             }
             assertEquals(404,http.get("/auth/login").status.value)
             assertEquals(403,start("https://other.github.io").status.value)
             assertEquals(400,start(action="").status.value)
             assertEquals(400,start(action="unknown").status.value)
             assertTrue(pg.transaction { it.query("SELECT state_hash FROM oidc_attempts"){1}.isEmpty() })
-            val response = start()
+            val response = start(action="resume")
             assertEquals(200,response.status.value)
             val cookie = response.setCookie().single()
             assertTrue(cookie.httpOnly && cookie.secure && cookie.name=="mobimarkt_oidc")
@@ -112,8 +132,37 @@ class ConsoleAccountsTest {
         }
     }
 
+    @Test fun localLoginAndSignupStayBoundToTheRequestedEmailAndDestination() = database { pg,settings,auth ->
+        assertEquals("EMAIL",assertFailsWith<Problem>{
+            auth.begin(settings.origin,"/workspace","login","localhost")
+        }.code)
+        val (state, url) = auth.begin(settings.origin,"/mobile/connect","login","localhost","other@example.org")
+        nonce = parseQueryString(URI(url).rawQuery)["nonce"]!!
+        val failure = assertFailsWith<LoginNotice> { auth.callback(state,state,"code") }
+        assertEquals("PROFILE_MISMATCH",failure.code)
+        assertTrue(failure.mobile)
+        assertTrue(pg.transaction { it.query("SELECT * FROM sessions"){1}.isEmpty() })
+        val login = attempt(auth,next="/mobile/connect")
+        proof = listOf("pwd")
+        val missing = assertFailsWith<LoginNotice>{auth.callback(login,login,"code")}
+        assertEquals("MFA_REQUIRED",missing.code)
+        assertTrue(missing.mobile)
+    }
+
+    @Test fun enrollmentExpiryAndOriginChecksApplyToBothForms() = database { pg,settings,auth ->
+        val state = attempt(auth,"register")
+        assertFailsWith<Problem> { auth.callback(state,"unrelated","code") }
+        pg.transaction { it.execute("UPDATE oidc_attempts SET expires=now()-interval '1 minute'") }
+        assertEquals("LOGIN_EXPIRED",assertFailsWith<Problem> { auth.callback(state,state,"code") }.code)
+        for (origin in listOf(null,"null","https://other.example",settings.origin+".example"))
+            assertEquals(403,assertFailsWith<Problem>{
+                auth.begin(origin,"/workspace","register","peer","test@example.org","individual","Test User")
+            }.status)
+        assertTrue(pg.transaction { it.query("SELECT * FROM pending_profiles"){1}.isEmpty() })
+    }
+
     @Test fun loginAndRegistrationShareAPerPeerLimit() = database { pg,_,auth ->
-        repeat(30) { auth.begin(options.pages,"/workspace","login","192.0.2.1") }
+        repeat(30) { auth.begin(options.pages,"/workspace","login","192.0.2.1","test@example.org") }
         assertEquals(429, assertFailsWith<Problem> {
             auth.begin(options.pages,"/workspace","register","192.0.2.1","test@example.org","individual","Test")
         }.status)
@@ -126,7 +175,11 @@ class ConsoleAccountsTest {
             assertEquals(reason,assertFailsWith<Problem>{ auth.callback(state,state,"code") }.code)
             assertEquals("LOGIN_EXPIRED",assertFailsWith<Problem>{ auth.callback(state,state,"code") }.code)
         }
-        reject("REGISTERED",attempt(auth,"register"))
+        val registering = attempt(auth,"register")
+        val challenge = assertIs<VerifyRegistration>(auth.callback(registering,registering,"code"))
+        assertTrue(auth.pending(challenge.state))
+        assertFalse(auth.pending(registering))
+        reject("LOGIN_EXPIRED", registering)
         proof = listOf("pwd")
         reject("MFA_REQUIRED")
         proof = listOf("otp")
@@ -153,25 +206,95 @@ class ConsoleAccountsTest {
         val params = parseQueryString(URI(url).rawQuery)
         nonce = params["nonce"]!!
         assertEquals("test@example.org", params["login_hint"])
-        assertEquals("REGISTERED",assertFailsWith<Problem>{auth.callback(state,state,"code")}.code)
+        val verify = assertIs<VerifyRegistration>(auth.callback(state,state,"code"))
+        val second = parseQueryString(URI(verify.url).rawQuery)
+        assertEquals("login", second["prompt"])
+        assertNotEquals(params["nonce"],second["nonce"])
+        assertNotEquals(params["code_challenge"],second["code_challenge"])
+        assertNotEquals(state,verify.state)
+        assertNoAccounts(pg)
         val data = ConsoleData(pg, settings, auth)
-        fun profile(who:String):String {
-            subject = who
-            val login = attempt(auth)
-            val session = data.session(auth.callback(login,login,"code").first,null)
-            return session.obj("profile").text("company")
+        nonce = second["nonce"]!!
+        val verified = assertIs<SignedIn>(auth.callback(verify.state, verify.state, "code"))
+        assertFalse(auth.pending(verify.state))
+        assertEquals("Example Studio",data.session(verified.token,null).obj("profile").text("company"))
+        val login = attempt(auth)
+        val again = assertIs<SignedIn>(auth.callback(login,login,"code"))
+        assertEquals("Example Studio",data.session(again.token,null).obj("profile").text("company"))
+    }
+
+    private fun assertNoAccounts(pg: Pg) {
+        pg.transaction { db ->
+            for (table in listOf("console_accounts","workspaces","sessions","pending_profiles","mobile_grants"))
+                assertEquals(0, db.query("SELECT COUNT(*) FROM $table"){it.getInt(1)}.single(), table)
         }
-        assertEquals("",profile("other"))
-        assertEquals("Example Studio",profile("one"))
-        assertEquals("Example Studio",profile("one"))
+    }
+
+    @Test fun failedEnrollmentIsConsumedAndLoginCannotProvisionAnAccount() = database { pg,_,auth ->
+        for (methods in listOf(listOf("pwd"),listOf("otp"),emptyList(),listOf("pwd","sms"))) {
+            val first = attempt(auth, "register")
+            val verify = assertIs<VerifyRegistration>(auth.callback(first,first,"code"))
+            nonce = parseQueryString(URI(verify.url).rawQuery)["nonce"]!!
+            proof = methods
+            assertEquals("SETUP_INCOMPLETE",assertFailsWith<LoginNotice>{
+                auth.callback(verify.state,verify.state,"code")
+            }.code)
+            assertFalse(auth.pending(verify.state))
+            proof = listOf("pwd","otp")
+            assertEquals("LOGIN_EXPIRED",assertFailsWith<Problem>{
+                auth.callback(verify.state,verify.state,"code")
+            }.code)
+            assertNoAccounts(pg)
+        }
+        val login = attempt(auth)
+        assertEquals("SETUP_INCOMPLETE",assertFailsWith<LoginNotice>{auth.callback(login,login,"code")}.code)
+        assertNoAccounts(pg)
+    }
+
+    @Test fun anotherIdentityWithTheSameEmailCannotCompleteEnrollment() = database { pg,_,auth ->
+        val start = attempt(auth,"register")
+        val verify = assertIs<VerifyRegistration>(auth.callback(start,start,"code"))
+        nonce = parseQueryString(URI(verify.url).rawQuery)["nonce"]!!
+        subject = "different"
+        assertEquals("PROFILE_MISMATCH", assertFailsWith<LoginNotice>{
+            auth.callback(verify.state,verify.state,"code")
+        }.code)
+        assertNoAccounts(pg)
+    }
+
+    @Test fun cancellationAndExpiryRemoveEnrollmentData() = database { pg,settings,auth ->
+        val canceled = attempt(auth, "register")
+        assertEquals("CANCELED", assertFailsWith<LoginNotice>{ auth.callback(canceled,canceled,null) }.code)
+        assertFalse(auth.pending(canceled))
+        val state = attempt(auth,"register")
+        testApplication {
+            application { mobimarkt(settings,MobileService(pg,settings),WebReleases(pg,settings),WebProjects(pg,settings),pg,auth) }
+            val http = createClient { followRedirects = false }
+            suspend fun cancel(origin: String) = http.post("/auth/cancel") {
+                header(HttpHeaders.Origin, origin)
+                cookie("mobimarkt_oidc", state)
+            }
+            assertEquals(403,cancel("https://other.example").status.value)
+            assertTrue(auth.pending(state))
+            val response = cancel(settings.origin)
+            assertEquals(303,response.status.value)
+            assertEquals("/sign-in?notice=canceled",response.headers[HttpHeaders.Location])
+            assertFalse(auth.pending(state))
+        }
+        val stale = attempt(auth,"register")
+        pg.transaction { it.execute("UPDATE oidc_attempts SET expires=now()-interval '1 second'") }
+        auth.expireAttempts()
+        assertFalse(auth.pending(stale))
+        assertTrue(pg.transaction { it.query("SELECT 1 FROM oidc_attempts"){1}.isEmpty() })
+        assertNoAccounts(pg)
     }
 
     @Test fun inventoryIsIsolatedAndRelinkingPreservesListingEdits() = database { pg,settings,auth ->
         val data=ConsoleData(pg,settings,auth)
         fun signIn(who: String):String {
             subject = who
-            val state = attempt(auth)
-            return auth.callback(state,state,"code").first
+            val state = attempt(auth,"resume")
+            return assertIs<SignedIn>(auth.callback(state,state,"code")).token
         }
         val owner = signIn("owner")
         val other = signIn("other")
@@ -211,8 +334,9 @@ class ConsoleAccountsTest {
         val projects=WebProjects(pg,settings)
         fun login(user:String,destination:String="https://other.example/"):Pair<String,String>{
             subject=user
-            val state=attempt(auth,next=destination)
-            return auth.callback(state,state,"code")
+            val state=attempt(auth,"resume",next=destination)
+            val result=assertIs<SignedIn>(auth.callback(state,state,"code"))
+            return result.token to result.destination
         }
         val (cookie,redirect) = login("one")
         val home=data.session(cookie,null).text("home")

@@ -17,6 +17,14 @@ import org.junit.rules.TemporaryFolder
 class ProductionRuntimeTest {
     @get:Rule val temporaryFiles = TemporaryFolder()
 
+    @Test fun hostedIdentityHasOneCanonicalOrigin() {
+        assertEquals("https://test.onrender.com/realms/mobimarkt", configuredIssuer("https://test.onrender.com/",null,true))
+        assertEquals("https://id.example", configuredIssuer(null,"https://id.example/",false))
+        for (origin in listOf(null, "", "http://test.example", "https://test.example/path"))
+            assertFailsWith<IllegalArgumentException> { configuredIssuer(origin,null,true) }
+        assertFailsWith<IllegalArgumentException> { configuredIssuer("https://test.example","https://id.example",true) }
+    }
+
     @Test fun concurrentStartupUpgradesExistingDataOnce() = withDatabase { settings, pg ->
         val existingId = UUID.randomUUID()
         pg.transaction { db ->
@@ -53,7 +61,7 @@ class ProductionRuntimeTest {
         pg.migrate()
         val demoSettings = settings.copy(demo = true)
         val demoData = ConsoleData(pg, demoSettings, ConsoleAuth(pg, demoSettings))
-        val (demoCookie, slug) = demoData.demo(null, "fixture")
+        val (demoCookie, slug) = pg.fixture()
         val workspace = demoData.workspace(demoCookie, slug)
         val org = checkedUuid(workspace.text("id"))
         val job = UUID.randomUUID()

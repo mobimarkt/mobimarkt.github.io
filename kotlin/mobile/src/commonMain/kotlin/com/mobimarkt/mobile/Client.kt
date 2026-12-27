@@ -9,8 +9,6 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 internal class ApiFailure(val status: Int, val code: String, override val message: String) : Exception(message)
 
@@ -74,11 +72,5 @@ internal class MobimarktApi(origin: String) {
     suspend fun editNotes(release: MobileRelease, notes: String): MobileRelease =
         fetch("/releases/${release.id.encodeURLPathPart()}/notes", HttpMethod.Patch) {
             header(HttpHeaders.IfMatch, release.revision); jsonBody(ReleaseNotesEdit(notes))
-        }
-    @OptIn(ExperimentalUuidApi::class)
-    fun requestId() = Uuid.random().toString()
-    suspend fun submit(release: MobileRelease, input: MobileSubmit, requestId: String): MobileOperation =
-        fetch("/releases/${release.id.encodeURLPathPart()}/submit", HttpMethod.Post) {
-            header("Idempotency-Key", requestId); jsonBody(input)
         }
 }

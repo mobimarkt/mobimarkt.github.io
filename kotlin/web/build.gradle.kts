@@ -13,7 +13,6 @@ tasks.register<Sync>("pagesDistribution") {
         "Configure an HTTPS console origin without a path."
     }
     val auth = if (accounts) """ data-console="$console"""" else ""
-    val target = if (accounts) "$console/auth/start" else "'none'"
     dependsOn("jsBrowserDistribution")
     from(layout.buildDirectory.dir("dist/js/productionExecutable")) {
         include("index.html", "platform.css", "mobimarkt.js", "favicon.ico", "brand/**")
@@ -22,7 +21,7 @@ tasks.register<Sync>("pagesDistribution") {
             filter { line: String ->
                 line.replace("""<base href="/">""", """<base href="./" data-pages="true"$auth>
   <link rel="canonical" href="https://mobimarkt.github.io/">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; frame-src 'none'; form-action $target; object-src 'none'; base-uri 'self'">""")
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; frame-src 'none'; form-action 'none'; object-src 'none'; base-uri 'self'">""")
             }
         }
     }

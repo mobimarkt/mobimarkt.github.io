@@ -6,6 +6,15 @@ on:
 permissions:
   contents: read
 jobs:
+  hosted-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test the Render gateway, identity and Ktor images with disposable databases
+        run: bash deploy/host/test-stack.sh
   web-and-api:
     runs-on: ubuntu-latest
     services:
@@ -21,10 +30,6 @@ jobs:
           --health-cmd "pg_isready -U mobimarkt -d mobimarkt"
           --health-interval 5s --health-timeout 3s --health-retries 12
     env:
-      DATABASE_URL: postgres://mobimarkt:mobimarkt-test@127.0.0.1:5432/mobimarkt
-      MOBIMARKT_DEMO: "1"
-      MOBIMARKT_ORIGIN: http://localhost:8180
-      MOBIMARKT_TEST_ORIGIN: http://localhost:8180
       MOBIMARKT_TEST_DATABASE_URL: postgres://mobimarkt:mobimarkt-test@127.0.0.1:5432/mobimarkt
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       MOBIMARKT_CONSOLE_ORIGIN: ${{ vars.MOBIMARKT_CONSOLE_ORIGIN }}
@@ -33,6 +38,7 @@ jobs:
       - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       - name: Validate the console deployment with synthetic settings
         env:
+          DATABASE_URL: ${{ env.MOBIMARKT_TEST_DATABASE_URL }}
           MOBIMARKT_ORIGIN: https://console.example.org
           OIDC_ISSUER: https://identity.example.org/realms/mobimarkt
           OIDC_CLIENT_SECRET: fixture
@@ -44,11 +50,12 @@ jobs:
       - run: kotlin/gradlew -p kotlin -PserverOnly :backend:installDist :web:pagesDistribution :tools:installDist --no-daemon
       - run: |
           export MOBIMARKT_BROWSER_EXECUTABLE="$(command -v google-chrome)"
-          kotlin/backend/build/install/backend/bin/backend > ktor-test.log 2>&1 &
-          service=$!
-          trap 'kill "$service" 2>/dev/null || true' EXIT
-          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8180/readyz
           kotlin/gradlew -p kotlin -PserverOnly :backend:test :tools:test --no-daemon
+      - name: Report whether the public site can offer accounts
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private && env.MOBIMARKT_CONSOLE_ORIGIN == ''
+        run: |
+          echo "::warning::MOBIMARKT_CONSOLE_ORIGIN is unset. This Pages release has no login or registration links."
+          echo "Account access is offline. Deploy the HTTPS console, configure MOBIMARKT_CONSOLE_ORIGIN and run this workflow again." >> "$GITHUB_STEP_SUMMARY"
       - name: Check the account console before enabling sign-in on Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private && env.MOBIMARKT_CONSOLE_ORIGIN != ''
         run: |
@@ -58,16 +65,33 @@ jobs:
             curl --proto '=https' --fail --silent --show-error --max-time 12 --retry 2 --max-filesize 32768 "$console/$1"
           }
           fetch readyz | jq -e '.status == "ok" and .service == "mobimarkt-ktor" and .demo == false' >/dev/null
-          fetch api/console/session | jq -e --arg origin "https://${GITHUB_REPOSITORY_OWNER,,}.github.io" '
+          fetch api/console/session | jq -e --arg origin "$console" '
             .demoAvailable == false and .oidcAvailable == true and .loginOrigin == $origin
             and .workspaces == [] and (has("email") | not)' >/dev/null
+          for screen in sign-in register; do
+            fetch "$screen" | grep -F 'mobimarkt.js' >/dev/null
+          done
+          # Exercise discovery and the real registration entry point. Do not follow the
+          # identity redirect, send mail, or create users. Remove the single-use attempt.
+          umask 077
+          jar="$RUNNER_TEMP/console-probe.cookies"
+          trap 'rm -f "$jar"' EXIT
+          probe() {
+            curl --proto '=https' --fail --silent --show-error --max-time 20 --max-filesize 32768 \
+              -H "Origin: $console" "$@"
+          }
+          probe -c "$jar" -d 'action=register&accountType=individual&fullName=Registration+Probe&email=probe%40example.invalid' \
+            "$console/auth/start" | grep -F 'code_challenge_method=S256' >/dev/null
+          grep -F 'mobimarkt_oidc' "$jar" >/dev/null
+          test "$(probe -b "$jar" -X POST -o /dev/null -w '%{http_code}' "$console/auth/cancel")" = 303
+          echo "Verified both console entry pages, identity discovery and registration cancellation." >> "$GITHUB_STEP_SUMMARY"
       - name: Package the tested static site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: kotlin/web/build/pages
   pages:
-    needs: web-and-api
+    needs: [web-and-api, hosted-stack]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
     runs-on: ubuntu-latest
     permissions:

@@ -114,17 +114,29 @@ internal class WebProjects(private val pg: Pg, private val settings: Settings) {
                     "Select New App in App Store Connect and choose the registered iOS bundle ID shown here.",
                     "Create the app record and enter its numeric Apple ID as the provider app ID."
                 )
-                else -> emptyList()
+                else -> listOf(manualSteps(input.store),
+                    "Check eligibility, supported test channels and countries for this account in the official console.")
             }
             buildJsonObject { put("manual", buildJsonObject {
                 put("reason", "Create the app in the official developer console, then map its ID."); put("console", portal)
                 if (steps.isNotEmpty()) {
-                    put("identifier", project.text(if (input.store == "GOOGLE_PLAY") "android" else "ios"))
+                    put("identifier", project.text(if (input.store == "APPLE_APP_STORE") "ios" else "android"))
                     put("steps", JsonArray(steps.map(::JsonPrimitive)))
                 }
             }) }
         }
-        return changeProject(slug, cookie, bearer, id, revision, "store.mapping_updated") { project, _ ->
+        return changeProject(slug, cookie, bearer, id, revision, "store.mapping_updated") { project, org ->
+            if (appId.isNotEmpty()) {
+                val field = if (input.store == "APPLE_APP_STORE") "ios" else "android"
+                val identifier = project.text(field)
+                val listed = org.obj("inventory").obj(input.store).arr("apps").find { it.text("id") == appId }
+                demand(identifier.isNotEmpty() && (input.store != "GOOGLE_PLAY" || appId == identifier) &&
+                    (input.store != "APPLE_APP_STORE" || appId.matches(Regex("[0-9]+"))) &&
+                    (input.store != "SAMSUNG_GALAXY" || appId.matches(Regex("[0-9]{12}"))) &&
+                    (listed == null || listed.text("identifier").isEmpty() || listed.text("identifier") == identifier) &&
+                    org.arr("projects").none { it.text("id") != id.toString() && it.obj("storeApps").text(input.store) == appId },
+                    422, "MAPPING", "Check the package or bundle, provider app ID and existing mappings.")
+            }
             project.with("storeApps" to project.obj("storeApps").with(input.store to appId.takeIf(String::isNotEmpty)?.let(::JsonPrimitive)))
         }
     }

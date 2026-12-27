@@ -67,6 +67,12 @@ internal fun Application.mobimarkt(settings: Settings, service: MobileService, w
     val objects=ObjectStore()
     val worker=ConsoleWorker(pg, settings.demo)
     launch(Dispatchers.IO) {
+        while (isActive) {
+            runCatching { auth.expireAttempts() }.onFailure { applicationLog(it) }
+            delay(60_000)
+        }
+    }
+    launch(Dispatchers.IO) {
         while(isActive) {
             runCatching { worker.cycle() }.onFailure { applicationLog(it) }
             delay(1100)
@@ -176,14 +182,6 @@ internal fun Application.mobimarkt(settings: Settings, service: MobileService, w
                         })
                     }
                 }
-                post("/submit") {
-                    call.safe {
-                        val input = call.strictBody<MobileSubmit>()
-                        call.respond(HttpStatusCode.Accepted, withContext(Dispatchers.IO) {
-                            service.submit(call.mobileToken(), checkedUuid(call.parameters["id"]), call.request.headers["Idempotency-Key"].orEmpty(), input)
-                        })
-                    }
-                }
             }
         }
         post("/api/v1/organizations/{org}/projects") {
@@ -283,10 +281,10 @@ internal fun Application.mobimarkt(settings: Settings, service: MobileService, w
                 val body = call.strictBody<WebSubmit>()
                 demand(body.executionIntent == "SUBMIT_FOR_REVIEW", 422, "INVALID_INTENT", "Invalid release execution intent.")
                 call.respond(HttpStatusCode.Accepted, withContext(Dispatchers.IO) {
-                    service.webSubmit(call.request.cookies["mobimarkt_session"], bearer,
+                    web.webSubmit(call.request.cookies["mobimarkt_session"], bearer,
                         call.parameters["org"].orEmpty(), checkedUuid(call.parameters["id"]),
                         call.request.headers["Idempotency-Key"].orEmpty(),
-                        MobileSubmit(body.planId, body.planHash, body.targetIds, body.partial))
+                        body)
                 })
             }
         }
@@ -298,11 +296,12 @@ private fun Application.applicationLog(error:Throwable) {
 }
 
 @kotlinx.serialization.Serializable
-private data class WebSubmit(
+internal data class WebSubmit(
     val planId: String,
     val planHash: String,
     val targetIds: List<String>,
     val partial: Boolean = false,
+    val confirmProduction: Boolean = false,
     val executionIntent: String = "SUBMIT_FOR_REVIEW"
 )
 

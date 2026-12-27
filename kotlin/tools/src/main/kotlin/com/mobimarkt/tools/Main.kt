@@ -80,11 +80,11 @@ fun main(args:Array<String>){
             "release status" -> api.call(api.release(args[2]))
             "release preflight" -> api.call(api.release(args[2])+"/preflight","POST",noBody)
             "release submit" -> {
-                val targets=args.drop(5).filterNot{it=="--partial"}
+                val targets=args.drop(5).filterNot{it in setOf("--partial","--confirm-production")}
                 require(targets.isNotEmpty()){"Choose at least one approved target"}
                 api.call(api.release(args[2])+"/deploy","POST",buildJsonObject{
                     put("planId",id(args[3]));put("planHash",args[4]);put("targetIds",JsonArray(targets.map{JsonPrimitive(id(it))}))
-                    put("partial","--partial" in args)
+                    put("partial","--partial" in args);put("confirmProduction","--confirm-production" in args)
                 },System.getenv("MOBIMARKT_IDEMPOTENCY_KEY")?:UUID.randomUUID().toString())
             }
             else -> if(args[0]=="upload")api.upload(args[1],Path.of(args[2]))else error("Unknown command")

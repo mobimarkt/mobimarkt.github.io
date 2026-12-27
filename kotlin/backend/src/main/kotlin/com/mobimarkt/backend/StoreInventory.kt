@@ -66,9 +66,8 @@ internal class StoreReader(private val root: Path? = System.getenv("MOBIMARKT_ST
     }
 
     fun playTracks(org: UUID, pkg: String, closed: String): JsonObject {
-        demand(packagePattern.matches(pkg) && pkg.length <= 250 && (closed.isEmpty() ||
-            (closed.matches(Regex("[A-Za-z0-9_-]{1,80}")) && closed !in setOf("beta","production","qa"))),
-            422,"TRACK_NAME","Check the closed testing track identifier.")
+        demand(packagePattern.matches(pkg) && pkg.length <= 250,422,"PACKAGE","Check the Android package name.")
+        if (closed.isNotEmpty()) storeTrack("GOOGLE_PLAY","closed",closed)
         val token = credential(org, "GOOGLE_PLAY_PUBLISHER")
         val tracks = linkedMapOf("production" to "production", "internal" to "qa", "open" to "beta")
         if (closed.isNotEmpty()) tracks["closed"] = closed

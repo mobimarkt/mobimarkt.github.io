@@ -78,17 +78,6 @@ internal class ActionState(private val scope:CoroutineScope) {
 @Composable internal fun Feedback(state:ActionState){Message(state.message,state.error)}
 @Composable private fun App(){
     val pages = document.querySelector("base[data-pages]") != null
-    var view by remember { mutableStateOf(window.location.hash) }
-    DisposableEffect(Unit) {
-        val update: (org.w3c.dom.events.Event) -> Unit = {
-            if (window.location.hash != "#main") {
-                view = window.location.hash
-                window.scrollTo(0.0,0.0)
-            }
-        }
-        window.addEventListener("hashchange", update)
-        onDispose { window.removeEventListener("hashchange", update) }
-    }
     val path=if (pages) "/" else window.location.pathname.trimEnd('/').ifEmpty{"/"}
     var lang by remember{mutableStateOf(runCatching { window.localStorage.getItem("mobimarkt_language") }.getOrNull()?.takeIf{it in Languages}?:if(window.navigator.language.startsWith("tr")) "tr" else "en")}
     val language: (String) -> Unit = {
@@ -100,22 +89,16 @@ internal class ActionState(private val scope:CoroutineScope) {
     if (!pages) LaunchedEffect(Unit){
         runCatching{request("/api/console/session").jsonObject}.onSuccess{session=it}.onFailure{loadError=it.message.orEmpty()}
     }
-    val activeView = view
     val langCode = lang
     SideEffect{
         document.documentElement?.setAttribute("lang",langCode)
-        document.title=if(path=="/")"Mobimarkt — "+when(activeView) {
-            "#planner" -> label("Dashboard",lang)
-            "#apps" -> label("Projects",lang)
-            else -> "Console"
-        } else "Mobimarkt | "+label(when(path){
+        document.title=if(path=="/")"Mobimarkt — Console" else "Mobimarkt | "+label(when(path){
             "/pricing"->"Pricing";"/mobile"->"Mobile";"/docs"->"Documentation";"/status"->"Store readiness";else->"Release workspace"
         },lang)
     }
     CompositionLocalProvider(Locale provides lang){
         if (path == "/" || path == "/sign-in" || path == "/register") {
-            if (path == "/" && view in setOf("#apps","#planner")) LocalDashboard(pages, language, view == "#apps")
-            else Welcome(pages, session, language, loadError)
+            Welcome(pages, session, language, loadError)
             return@CompositionLocalProvider
         }
         HeaderBar(session,lang,language)
@@ -128,8 +111,7 @@ internal class ActionState(private val scope:CoroutineScope) {
                 path=="/mobile/connect"->ConnectPhone(session)
                 path=="/docs"||path=="/status"->Docs(path=="/status")
                 path=="/workspace"->WorkspacePicker(session)
-                path=="/demo"->DemoEntry(session)
-                else->Home(session?.flag("demoAvailable")==true)
+                else->Home()
             }
         }
         Footer()
@@ -163,14 +145,14 @@ internal class ActionState(private val scope:CoroutineScope) {
     }
 }
 
-@Composable private fun Home(demo:Boolean){
+@Composable private fun Home(){
     Section({classes("hero-shell")}){
         Div({classes("wrap","hero-grid")}){
             Div{
                 Span({classes("eyebrow")}){Text(t("Mobile releases"))}
                 H1{Text(t("Ship once."));Br();Em{Text(t("Go everywhere."))}}
                 P({classes("lead")}){Text(t("Manage signed builds, localized listings and review status across eight app stores from one workspace."))}
-                RowClass {Cta(if(demo)"Explore the demo" else "Open workspace",if(demo)"/demo" else "/workspace");Cta("Read the docs","/docs","secondary")}
+                RowClass {Cta("Open workspace","/workspace");Cta("Read the docs","/docs","secondary")}
             }
             Div({classes("diagram","card")}){
                 RowClass("diagram-label"){Span({classes("bold")}){Text("Mobimarkt")};Span{Text(t("Release workspace"))}}
@@ -254,7 +236,7 @@ internal fun formatMoney(cents:Int,currency:String,lang:String):String {
     Section({classes("wrap","section")}){
         Span({classes("eyebrow")}){Text("Android · iOS")}
         H1{Text("Mobimarkt · "+t("Mobile"))}
-        P({classes("lead")}){Text(t("Follow releases, edit listing text and submit approved plans from your phone."))}
+        P({classes("lead")}){Text(local("Follow releases and edit app names, descriptions and release notes. Approvals and publishing stay on the web.", "Sürümleri izleyin, uygulama adlarını, açıklamaları ve sürüm notlarını düzenleyin. Onay ve yayınlama işlemlerini web üzerinden yapın."))}
         RowClass{Cta("Connect your phone","/mobile/connect");Cta("Read the docs","/docs","secondary")}
     }
 }
@@ -275,20 +257,6 @@ internal fun formatMoney(cents:Int,currency:String,lang:String):String {
         }
     }
 }
-@Composable private fun DemoEntry(session:JsonObject?){
-    Div({classes("wrap","section","center-card")}){
-        Article({classes("card","auth")}){
-            H1{buttonText("Open demo")}
-            P{buttonText("Explore release and screenshot flows with simulated providers.")}
-            if(session?.flag("demoAvailable")==true){
-                Form(attrs={attr("method","post");attr("action","/auth/demo")}){
-                    Button(attrs={classes("btn","primary");type(ButtonType.Submit)}){buttonText("Open demo")}
-                }
-            }else if(session!=null) Message(t("Demo is disabled on this instance."))
-        }
-    }
-}
-
 @Composable private fun WorkspacePicker(session:JsonObject?){
     val state=actions()
     var name by remember{mutableStateOf("")}
@@ -299,7 +267,6 @@ internal fun formatMoney(cents:Int,currency:String,lang:String):String {
             else if(session.string("name").isEmpty()){
                 Cta("Sign in","/sign-in")
                 if (session.flag("oidcAvailable")) Cta(local("Create account", "Hesap oluştur"),"/register","secondary")
-                if(session.flag("demoAvailable"))Cta("Open demo","/demo","secondary")
             }else{
                 if (!session.flag("demo")) {
                     P { Text(session.string("email")) }

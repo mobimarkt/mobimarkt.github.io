@@ -7,17 +7,17 @@ Mobimarkt targets the [organization site repository](https://github.com/mobimark
 1. Before making a repository public, review its history for credentials, private files and third-party rights. Choose an appropriate source license. The bundled font has its own license.
 2. On the public repository, select **Settings → Pages → Build and deployment → Source → GitHub Actions**. Leave the custom domain blank. Restrict deployments in the `github-pages` environment to `main`.
 3. Run **Kotlin platform checks** on `main` or push a change to that branch. The web job builds and tests the site. The Pages job deploys that artifact and reports the published URL. A change of repository visibility alone does not start the workflow.
-4. Open the deployment URL and choose **Explore the console → Studio Notes → Open plan**, switch to another store and reload. The dashboard uses relative URLs. A fork or renamed project needs no route rewrites.
+4. Configure the [HTTPS console](accounts.md) and set the public Actions variable MOBIMARKT_CONSOLE_ORIGIN. Test sign-in and registration. Opening an old guest bookmark must return the account entry screen.
 
-The static build copies the client, CSS, favicon and brand assets into `kotlin/web/build/pages`. It excludes source maps, private configuration, build tools and APKs. The planner works offline with local data. [Optional console access](accounts.md) starts sign-in or registration with a direct form submission to Ktor. Sessions and private projects remain on the console host. Follow [GitHub's Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) to troubleshoot the deployment environment.
+The static build copies the client, CSS, favicon and brand assets into `kotlin/web/build/pages`. It excludes source maps, private configuration, build tools and APKs. [Console access](accounts.md) uses links to the Ktor sign-in and registration screens. Static Pages cannot send forms or make API calls. Sessions and private projects remain on the console host. Follow [GitHub's Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) to troubleshoot the deployment environment.
 
 ## Using the planner
 
-- Add an app through the app switcher. Enter a package name or bundle ID for the app record. Studio Notes contains illustrative progress only.
+- Sign in and open **Projects → New project**. Enter a package name or bundle ID for the app record.
 - Select a store. Each setup task opens instructions, a link to the official console and any draft fields. You can copy compatible fields from another store. The completion check is always separate.
 - Finish the setup tasks before advancing through gated channels. Internal testing can start early. Final eligibility depends on your developer account and the store. The dashboard records your progress, including manual submission and availability checks.
 - Use the version link above the channels to edit the initial version and release notes before starting channel checks. Creating a version preserves the app setup and prior versions. Changing an earlier channel step reopens the following steps while retaining their saved fields. Select a version to review older checklists.
-- The public dashboard saves app data in local storage. Clearing site data removes these plans. Other projects served on the same origin can share browser storage. Only enter public app information. Keep reviewer logins, API tokens, signing material and personal data in secure systems.
+- Save plans in the authenticated workspace. Keep reviewer logins, API tokens and signing material in secure systems.
 
 | Store | Planning scope |
 | --- | --- |
@@ -34,6 +34,6 @@ All six regional workflows include a common content, listing, pricing, build, re
 
 ## Self-hosted workspaces
 
-Use the [Ktor deployment](operations.md) for shared projects, private uploads, screenshot review, mobile pairing and release approvals. Open **Projects → Publishing dashboard** to save a project plan. Edits require a workspace owner, administrator or developer. Reload if another session updated the plan. Browser-local plans stay separate. The same origin serves the authenticated browser APIs. Mobile and CLI clients need the Ktor origin. GitHub Pages cannot serve those APIs.
+Use the [Ktor deployment](operations.md) for shared projects, private uploads, screenshot review, mobile pairing and release approvals. Open **Projects → Publishing dashboard** to save a project plan. Edits require a workspace owner, administrator or developer. Reload if another session updated the plan. Legacy local plans are not loaded. The same origin serves the authenticated browser APIs. Mobile and CLI clients need the Ktor origin. GitHub Pages cannot serve those APIs.
 
-The root dashboard links to the self-hosted workspace. The previous product introduction is at `/about`. No planner check bypasses release preflight, account validation or approval.
+The entry page links signed-in users to their workspace. The previous product introduction is at `/about`. No planner check bypasses release preflight, account validation or approval.

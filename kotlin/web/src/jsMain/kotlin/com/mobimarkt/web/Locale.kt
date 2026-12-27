@@ -33,13 +33,11 @@ Mobile|Mobil|Mobil|Móvil|移动端|Мобильное приложение
 Documentation|Belgeler|Dokumentation|Documentación|文档|Документация
 Sign in|Giriş yap|Anmelden|Iniciar sesión|登录|Войти
 Sign out|Çıkış yap|Abmelden|Cerrar sesión|退出登录|Выйти
-Open demo|Demoyu aç|Demo öffnen|Abrir demo|打开演示|Открыть демо
 Open workspace|Çalışma alanını aç|Arbeitsbereich öffnen|Abrir espacio de trabajo|打开工作区|Открыть рабочую область
 Mobile releases|Mobil sürümler|Mobile Releases|Lanzamientos móviles|移动应用发布|Мобильные релизы
 Ship once.|Bir kez hazırla.|Einmal vorbereiten.|Prepara una vez.|准备一次。|Подготовьте один раз.
 Go everywhere.|Her mağazaya ulaş.|Überall veröffentlichen.|Llega a todas las tiendas.|发布到各大商店。|Публикуйте в разных магазинах.
 Manage signed builds, localized listings and review status across eight app stores from one workspace.|Sekiz mağazada imzalı paketleri, yerelleştirilmiş listelemeleri ve inceleme durumunu tek çalışma alanından yönet.|Verwalte signierte Builds, lokalisierte Einträge und Prüfstatus für acht Stores an einem Ort.|Gestiona compilaciones firmadas, fichas localizadas y revisiones de ocho tiendas en un solo espacio.|在一个工作区管理八大商店的签名构建包、本地化商店信息和审核状态。|Управляйте подписанными сборками, локализованными карточками и проверками в восьми магазинах из одного места.
-Explore the demo|Demoyu keşfet|Demo ansehen|Explorar la demo|体验演示|Попробовать демо
 Read the docs|Belgeleri oku|Dokumentation lesen|Leer la documentación|查看文档|Читать документацию
 One release plan. Every target in view.|Tek sürüm planı. Bütün hedefler görünür.|Ein Releaseplan für alle Ziele.|Un plan para todos los destinos.|一份发布计划，覆盖所有目标。|Один план для всех целей.
 Prepare builds and listings|Paketleri ve listelemeleri hazırla|Builds und Einträge vorbereiten|Preparar compilaciones y fichas|准备构建包和商店信息|Подготовьте сборки и карточки

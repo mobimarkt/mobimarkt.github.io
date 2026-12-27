@@ -20,3 +20,11 @@ dependencies {
     testImplementation("io.ktor:ktor-server-test-host:3.5.2")
     testImplementation("com.microsoft.playwright:playwright:1.66.0")
 }
+
+// The headless suites read the compiled web distribution at runtime.
+tasks.test {
+    mustRunAfter(":web:pagesDistribution", ":web:jsBrowserDistribution")
+    inputs.files(fileTree("../web/build/pages"))
+    inputs.files(fileTree("../web/build/dist/js/productionExecutable"))
+    inputs.file("../../deploy/identity/mobimarkt-realm.json")
+}

@@ -110,7 +110,8 @@ internal class MobileService(private val pg: Pg, private val settings: Settings)
             val active = db.query("SELECT 1 FROM mobile_grants WHERE id=? AND expires>now() AND revoked_at IS NULL FOR UPDATE", checkedUuid(row.third)) { true }
             demand(active.isNotEmpty(), 401, "MOBILE_SESSION_EXPIRED", "Connect this device again.")
         }
-        val actor = workspace.member(row.second, workspace.flag("demo"), row.third, "")
+        val member = workspace.member(row.second, workspace.flag("demo"), row.third, "")
+        val actor = member.copy(scopes = member.scopes.intersect(setOf("read", "metadata")))
         demand(!actor.demo || settings.demo, 401, "DEMO_DISABLED", "Demo access is disabled.")
         demand(scope in actor.scopes, 403, "FORBIDDEN", "Your workspace role cannot perform this action.")
         db.limits("mobile-grant:${actor.grantId}", 240, 60)
@@ -170,14 +171,17 @@ internal class MobileService(private val pg: Pg, private val settings: Settings)
             val project = workspace.find("projects", projectId)
             requireRevision(project, revision)
             val current = project.mobileListing(locale)
+            val title = edit.title?.trim() ?: current.title
+            demand(edit.title == null || title.isNotEmpty() && title.length <= 400 && title.none(Char::isISOControl),
+                422, "INVALID_TITLE", "Enter an app name of up to 400 characters.")
             val summary = edit.summary ?: current.summary
             val description = edit.description ?: current.description
             val notes = edit.notes ?: current.notes
-            demand(edit.summary != null || edit.description != null || edit.notes != null, 422, "EMPTY_UPDATE", "Enter a permitted listing change.")
+            demand(edit.title != null || edit.summary != null || edit.description != null || edit.notes != null, 422, "EMPTY_UPDATE", "Enter a permitted listing change.")
             demand(summary.length <= 2000 && description.length <= 16000 && notes.length <= 8000,
                 422, "FIELD_LIMIT", "The proposed listing text is too long.")
             val listings = project.obj("listing")
-            val listing = listings.obj(locale).with("summary" to JsonPrimitive(summary), "description" to JsonPrimitive(description), "notes" to JsonPrimitive(notes))
+            val listing = listings.obj(locale).with("title" to JsonPrimitive(title), "summary" to JsonPrimitive(summary), "description" to JsonPrimitive(description), "notes" to JsonPrimitive(notes))
             val changed = project.with("listing" to listings.with(locale to listing), "revision" to JsonPrimitive(revision + 1))
             db.saveWorkspace(workspace.replaceItem("projects", changed))
             db.audit(workspace, actor.name, "listing.mobile_updated", projectId.toString())
@@ -199,32 +203,6 @@ internal class MobileService(private val pg: Pg, private val settings: Settings)
             updated.publicRelease(changed)
         }
 
-    fun submit(token: String?, releaseId: UUID, key: String, input: MobileSubmit) =
-        withGrant(token, "submit", lock = true) { db, workspace, actor ->
-            submitApproved(db, workspace, actor, releaseId, key, input, mobile = true)
-        }
-
-    fun webSubmit(cookie: String?, authorization: String?, workspaceSlug: String, releaseId: UUID, key: String, input: MobileSubmit): MobileOperation =
-        pg.transaction { db ->
-            val workspace = db.workspace(workspaceSlug, lock = true)
-            val actor = if (authorization.isNullOrEmpty()) {
-                val browser = db.browser(cookie, settings)
-                workspace.member(browser.subject, browser.demo, "web:" + browser.subject, browser.name)
-            } else {
-                val raw = authorization.removePrefix("Bearer ")
-                demand(Regex("^md_[0-9a-f-]{36}\\.[A-Za-z0-9_-]{43}$").matches(raw), 401, "UNAUTHENTICATED", "Use a workspace API credential.")
-                val client = workspace.arr("apiClients").find { it.text("hash") == digest(raw) && Instant.parse(it.text("expiresAt")).isAfter(Instant.now()) }
-                    ?: throw Problem(401, "UNAUTHENTICATED", "API credential is invalid or expired.")
-                val release = workspace.find("releases", releaseId)
-                val scopes = (client["scopes"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
-                demand(client.text("projectId") == release.text("projectId") && "submit" in scopes, 403, "SCOPE_DENIED", "The token does not cover this release.")
-                workspace.member(client.text("by"), workspace.flag("demo"), client.text("id"), "API · " + client.text("label"))
-            }
-            demand(!actor.demo || settings.demo, 401, "DEMO_DISABLED", "Demo access is disabled.")
-            demand("submit" in actor.scopes, 403, "FORBIDDEN", "Your workspace role cannot queue this release.")
-            db.limits("ktor-submit:${actor.grantId}", 60, 60)
-            submitApproved(db, workspace, actor, releaseId, key, input, mobile = false)
-        }
 }
 
 internal fun JsonObject.member(subject: String, demo: Boolean, grantId: String, displayName: String): Member {
@@ -248,9 +226,9 @@ private fun JsonObject.mobileListing(locale: String): MobileListing {
 }
 
 private fun targetModel(target: JsonObject) =
-    MobileTarget(target.text("id"), target.text("store"), target.text("state"), target.text("note"), target.text("updatedAt"))
+    MobileTarget(target.text("id"), target.text("store"), target.text("state"), target.text("note"), target.text("updatedAt"), target.text("track"))
 
-private fun JsonObject.publicRelease(release: JsonObject): MobileRelease {
+internal fun JsonObject.publicRelease(release: JsonObject): MobileRelease {
     val project = find("projects", checkedUuid(release.text("projectId")))
     val targets = release.arr("targets")
     val plan = release["plan"] as? JsonObject
@@ -271,13 +249,13 @@ internal fun snapshotHash(workspace: JsonObject, release: JsonObject): String {
     val payload = buildJsonObject {
         put("version", release.text("version")); put("notes", release.text("notes")); put("sourceCommit", release.text("sourceCommit"))
         put("revision", release.number("revision")); put("approvalPolicy", workspace.flag("separateApproval"))
-        put("policyVersion", 1); put("demo", workspace.flag("demo"))
+        put("policyVersion", 2); put("demo", workspace.flag("demo"))
         put("project", project.copyKeys("id", "revision", "android", "ios", "locale", "listing", "overrides"))
         put("media", JsonArray(workspace.arr("assignments").filter { it.text("projectId") == projectId }.map { assignment ->
             assignment.with("sha256" to workspace.arr("files").find { it.text("id") == assignment.text("assetId") }?.get("sha256"))
         }))
         put("targets", JsonArray(release.arr("targets").sortedBy { it.text("store") }.map { target ->
-            target.copyKeys("store", "id", "buildId", "track").with(
+            target.copyKeys("store", "id", "buildId", "track", "destination").with(
                 "build" to workspace.arr("files").find { it.text("id") == target.text("buildId") },
                 "appId" to project.obj("storeApps")[target.text("store")],
                 "connection" to workspace.arr("connections").find { it.text("store") == target.text("store") }
@@ -286,47 +264,3 @@ internal fun snapshotHash(workspace: JsonObject, release: JsonObject): String {
     }
     return "sha256:" + digest(canonical(payload))
 }
-
-private fun submitApproved(db: Connection, workspace: JsonObject, actor: Member, releaseId: UUID, key: String, input: MobileSubmit, mobile: Boolean): MobileOperation {
-    validateKey(key)
-    val org = checkedUuid(workspace.text("id"))
-    val release = workspace.find("releases", releaseId)
-    val operation = "ktor.deploy:$releaseId"
-    val sorted = input.targetIds.map(::checkedUuid).map(UUID::toString).sorted()
-    demand(sorted.size in 1..8 && sorted.distinct().size == sorted.size, 422, "INVALID_TARGET_SCOPE", "Select at least one distinct target.")
-    val requestHash = digest(canonical(buildJsonObject {
-        put("planId", input.planId); put("planHash", input.planHash)
-        put("targets", JsonArray(sorted.map(::JsonPrimitive))); put("partial", input.acknowledgeExcluded)
-    }))
-    val replay = db.query("SELECT request_hash,response FROM idempotency WHERE org_id=? AND actor=? AND operation=? AND key=?",
-        org, actor.grantId, operation, key) { it.getString("request_hash") to it.getString("response") }.firstOrNull()
-    if (replay != null) {
-        demand(replay.first == requestHash, 409, "IDEMPOTENCY_CONFLICT", "That key already refers to another request.")
-        return codec.decodeFromString<MobileOperation>(replay.second)
-    }
-    val view = workspace.publicRelease(release).approvedPlan
-    demand(view != null && view.id == input.planId && view.hash == input.planHash,
-        409, "APPROVAL_REQUIRED", "The exact plan must be current and approved in the workspace.")
-    val targets = release.arr("targets")
-    val allowed = view!!.targets.map { it.id }.toSet()
-    demand(allowed.containsAll(sorted), 422, "INVALID_TARGET_SCOPE", "Only approved targets may be submitted.")
-    demand(sorted.size == targets.size || input.acknowledgeExcluded, 422, "PARTIAL_ACK_REQUIRED", "Acknowledge the excluded targets.")
-    val op = UUID.randomUUID().toString()
-    val updated = targets.map { target ->
-        if (target.text("id") !in sorted) target else {
-            db.execute("INSERT INTO deployment_jobs (id,org_id,release_id,target_id,state) VALUES (?,?,?,?,'QUEUED')",
-                UUID.randomUUID(), org, releaseId, checkedUuid(target.text("id")))
-            target.with("state" to JsonPrimitive("QUEUED"), "note" to JsonPrimitive("Queued for the deployment worker."), "updatedAt" to JsonPrimitive(now()))
-        }
-    }
-    val changed = release.with("targets" to JsonArray(updated), "operationId" to JsonPrimitive(op), "submittedBy" to JsonPrimitive(actor.subject),
-        "submittedViaMobile" to if (mobile) JsonPrimitive(actor.grantId) else null)
-    db.saveWorkspace(workspace.replaceItem("releases", changed))
-    db.audit(workspace, actor.name, "release.queued", releaseId.toString())
-    val result = MobileOperation(op, releaseId.toString(), "QUEUED")
-    db.execute("INSERT INTO idempotency (org_id,actor,operation,key,request_hash,response) VALUES (?,?,?,?,?,?::jsonb)",
-        org, actor.grantId, operation, key, requestHash, codec.encodeToString(result))
-    return result
-}
-internal fun validateKey(key: String) =
-    demand(Regex("^[a-zA-Z0-9._:-]{1,100}$").matches(key), 400, "IDEMPOTENCY_REQUIRED", "Supply a valid Idempotency-Key.")

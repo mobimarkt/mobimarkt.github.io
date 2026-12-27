@@ -30,10 +30,31 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
             demand(call.request.contentType().withoutParameters() == ContentType.Application.FormUrlEncoded,
                 415,"CONTENT_TYPE","Use the sign-in form.")
             val fields = parseQueryString(call.receiveChannel().limited(8192).toString(Charsets.UTF_8))
-            val (state,url) = withContext(Dispatchers.IO) {
-                data.auth.begin(call.request.headers[HttpHeaders.Origin], fields["continue"].orEmpty(),
-                    fields["action"].orEmpty(), call.request.local.remoteAddress, fields["email"].orEmpty().trim(),
-                    fields["accountType"].orEmpty(), fields["fullName"].orEmpty(), fields["company"].orEmpty())
+            val (state,url) = try {
+                withContext(Dispatchers.IO) {
+                    data.auth.begin(call.request.headers[HttpHeaders.Origin], fields["continue"].orEmpty(),
+                        fields["action"].orEmpty(), call.request.local.remoteAddress, fields["email"].orEmpty().trim(),
+                        fields["accountType"].orEmpty(), fields["fullName"].orEmpty(), fields["company"].orEmpty())
+                        .also { data.auth.cancel(call.request.cookies["mobimarkt_oidc"]) }
+                }
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                val reason = when (failure) {
+                    is Problem -> when (failure.status) {
+                        422 -> "profile"
+                        429 -> "limit"
+                        502,503 -> "unavailable"
+                        else -> throw failure
+                    }
+                    is java.io.IOException -> "unavailable"
+                    else -> throw failure
+                }
+                val screen = if (fields["action"] in setOf("register", "resume")) "/register" else "/sign-in"
+                val resume = if (fields["action"] == "resume") "&resume=1" else ""
+                val next = if (fields["continue"] == "/mobile/connect") "&continue=mobile" else ""
+                call.response.header(HttpHeaders.Location, "$screen?notice=$reason$next$resume")
+                call.respond(HttpStatusCode.SeeOther)
+                return@safe
             }
             call.sessionCookie(state,600,"mobimarkt_oidc")
             // End the cross-origin form navigation here. Only this document navigates to the trusted issuer.
@@ -45,30 +66,57 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
                 <body><a href="$target">Continue to Mobimarkt Console</a></body></html>""", ContentType.Text.Html)
         }
     }
+    post("/auth/cancel") {
+        call.safe {
+            call.checkBrowserOrigin(settings)
+            withContext(Dispatchers.IO) { data.auth.cancel(call.request.cookies["mobimarkt_oidc"]) }
+            call.sessionCookie("",0,"mobimarkt_oidc")
+            call.response.header(HttpHeaders.Location,"/sign-in?notice=canceled")
+            call.respond(HttpStatusCode.SeeOther)
+        }
+    }
     get("/auth/callback"){
         call.safe{
             call.response.header("Referrer-Policy","no-referrer")
-            call.sessionCookie("",0,"mobimarkt_oidc")
+            val state = call.request.queryParameters["state"]
+            val cookie = call.request.cookies["mobimarkt_oidc"]
+            val code = call.request.queryParameters["code"].takeIf { call.request.queryParameters["error"] == null }
+            fun clearAttempt() {
+                if (state != null && state == cookie) call.sessionCookie("",0,"mobimarkt_oidc")
+            }
             try {
-                val (token,next)=withContext(Dispatchers.IO){data.auth.callback(call.request.queryParameters["state"],call.request.cookies["mobimarkt_oidc"],call.request.queryParameters["code"])}
-                call.sessionCookie(token)
-                call.respondRedirect(next)
+                when (val result = withContext(Dispatchers.IO) { data.auth.callback(state,cookie,code) }) {
+                    is VerifyRegistration -> {
+                        call.sessionCookie(result.state,600,"mobimarkt_oidc")
+                        call.respondRedirect(result.url)
+                    }
+                    is SignedIn -> {
+                        clearAttempt()
+                        call.sessionCookie(result.token)
+                        call.respondRedirect(result.destination)
+                    }
+                }
+            } catch (_:java.io.IOException) {
+                clearAttempt()
+                call.respondRedirect("/sign-in?notice=unavailable")
+            } catch (_:java.text.ParseException) {
+                clearAttempt()
+                call.respondRedirect("/sign-in?notice=retry")
             } catch (error:Problem) {
+                clearAttempt()
                 val reason = when(error.code) {
-                    "REGISTERED" -> "registered"
+                    "SETUP_INCOMPLETE" -> "incomplete"
+                    "LOGIN_EXPIRED" -> "expired"
+                    "CANCELED" -> "canceled"
                     "MFA_REQUIRED" -> "mfa"
                     "EMAIL_REQUIRED" -> "email"
+                    "PROFILE_MISMATCH" -> "mismatch"
                     else -> "retry"
                 }
-                call.respondRedirect("/sign-in?notice=$reason")
+                val next = if ((error as? LoginNotice)?.mobile == true) "&continue=mobile" else ""
+                val screen = if (reason == "incomplete") "/register?resume=1&" else "/sign-in?"
+                call.respondRedirect("${screen}notice=$reason$next")
             }
-        }
-    }
-    post("/auth/demo"){
-        call.safe{
-            call.checkBrowserOrigin(settings)
-            val (token,slug)=withContext(Dispatchers.IO){data.demo(call.request.cookies["mobimarkt_session"],call.request.local.remoteAddress)}
-            call.sessionCookie(token);call.response.header(HttpHeaders.Location,"/w/$slug");call.respond(HttpStatusCode.SeeOther)
         }
     }
     post("/auth/logout"){
@@ -82,7 +130,11 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
         get("/session"){
             call.safe{
                 val country=System.getenv("MOBIMARKT_COUNTRY_HEADER")?.let{call.request.headers[it]?.takeIf{code->code.matches(Regex("[A-Z]{2}"))}}
-                call.respond(withContext(Dispatchers.IO){data.session(call.request.cookies["mobimarkt_session"],country)})
+                call.respond(withContext(Dispatchers.IO){
+                    val session = data.session(call.request.cookies["mobimarkt_session"],country)
+                    if (data.auth.pending(call.request.cookies["mobimarkt_oidc"])) session.with("enrollmentPending" to JsonPrimitive(true))
+                    else session
+                })
             }
         }
         get("/pricing"){
@@ -310,7 +362,7 @@ internal fun Route.consoleWeb(root: Path){
         }
     }
     get("/"){call.shell()}
-    listOf("/about","/pricing","/mobile","/mobile/connect","/docs","/status","/sign-in","/register","/demo","/workspace").forEach{path->get(path){call.shell()}}
+    listOf("/about","/pricing","/mobile","/mobile/connect","/docs","/status","/sign-in","/register","/workspace").forEach{path->get(path){call.shell()}}
     get("/w/{rest...}"){call.shell()}
     staticFiles("/brand",root.resolve("brand").toFile())
     for(file in consoleEntryFiles.drop(1) + listOf("style.css","favicon.ico")){

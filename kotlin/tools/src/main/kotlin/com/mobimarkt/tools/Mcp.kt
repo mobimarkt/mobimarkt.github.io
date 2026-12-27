@@ -15,7 +15,9 @@ private fun toolList()=buildJsonObject{
     put("tools",JsonArray(definitions.map{(name,tool)->buildJsonObject{
         put("name",name);put("description",tool.description);put("inputSchema",buildJsonObject{
             put("type","object");put("additionalProperties",false)
-            put("properties",buildJsonObject{tool.args.forEach{key->put(key,if(key=="targets")buildJsonObject{
+            put("properties",buildJsonObject{
+                if (name == "submit_approved_release") put("confirmProduction",stub("type" to "boolean"))
+                tool.args.forEach{key->put(key,if(key=="targets")buildJsonObject{
                 put("type","array");put("items",stub("type" to "string"))
             }else stub("type" to "string"))}})
             put("required",JsonArray(tool.args.map(::JsonPrimitive)))
@@ -57,7 +59,7 @@ internal fun mcp(api:Platform){
                             val targets=args["targets"]?.jsonArray?:error("Explicit target array is required")
                             require(targets.size in 1..8)
                             put("targetIds",JsonArray(targets.map{JsonPrimitive(id(it.jsonPrimitive.content))}))
-                            put("partial",false)
+                            put("partial",false);put("confirmProduction",args["confirmProduction"] == JsonPrimitive(true))
                         },args.text("requestKey").also{require(it.isNotBlank())})
                         else->error("Unknown tool")
                     }
