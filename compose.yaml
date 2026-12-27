@@ -16,8 +16,12 @@ services:
     build: .
     environment:
       DATABASE_URL: postgres://mobimarkt:mobimarkt-local@postgres:5432/mobimarkt
-      MOBIMARKT_DEMO: "1"
-      MOBIMARKT_ORIGIN: http://localhost:8180
+      MOBIMARKT_DEMO: "0"
+      MOBIMARKT_ORIGIN: ${MOBIMARKT_ORIGIN:?Set the HTTPS console origin behind your proxy}
+      MOBIMARKT_PAGES_ORIGIN: ${MOBIMARKT_PAGES_ORIGIN:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set the HTTPS issuer}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-mobimarkt}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the private OIDC secret}
     ports:
       - "127.0.0.1:8180:8180"
     volumes:

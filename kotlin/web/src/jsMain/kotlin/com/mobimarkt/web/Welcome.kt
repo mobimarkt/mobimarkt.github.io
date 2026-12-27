@@ -42,15 +42,6 @@ internal fun Welcome(pages: Boolean, session: JsonObject?, language: (String) ->
                     if (error.isNotEmpty()) Message(error, true)
                     else AccountEntry(session, pages, create)
                 }
-                A(href = "./#apps", attrs = { classes("guest-link") }) {
-                    Icon("grid")
-                    Div {
-                        Span { Text(local("Explore the console", "Paneli keşfet")) }
-                        Small { Text(local("Demo apps and local plans · No sign-in required", "Demo uygulamalar ve yerel planlar · Giriş gerekmez")) }
-                    }
-                    Icon("arrow")
-                }
-                if (session?.flag("demoAvailable") == true) A(href = "/demo") { Text(t("Open demo")) }
             }
             StoreDirectory()
         }

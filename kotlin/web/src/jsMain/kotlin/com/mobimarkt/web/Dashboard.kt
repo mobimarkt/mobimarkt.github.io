@@ -5,54 +5,21 @@ import com.mobimarkt.contracts.*
 import kotlinx.browser.window
 import org.jetbrains.compose.web.attributes.*
 import org.jetbrains.compose.web.dom.*
-import org.w3c.dom.events.Event
 
 internal const val repoUrl = "https://github.com/mobimarkt/mobimarkt.github.io"
 @Composable internal fun local(en: String, tr: String) = if (Locale.current == "tr") tr else en
 
 @Composable
-internal fun Dashboard(board: Planner, pages: Boolean, language: ((String) -> Unit)?) {
-    val embedded = board.projectUrl != null
+internal fun Dashboard(board: Planner) {
     val tr = Locale.current == "tr"
     val flow = remember(board.store, tr) { StoreWorkflow(board.store, tr) }
     val track = flow.tracks.find { it.id == board.page }
     val section = flow.setup.find { it.id == board.page }
     val overview = board.page == "overview"
     val title = track?.title ?: section?.title ?: t(if (overview) "Publishing overview" else "Dashboard")
-    DisposableEffect(board) {
-        var wide = window.innerWidth > 940
-        val resize: (Event) -> Unit = {
-            val now = window.innerWidth > 940
-            if (wide != now) board.nav = now
-            wide = now
-        }
-        window.addEventListener("resize", resize)
-        onDispose { window.removeEventListener("resize", resize) }
-    }
-    Div({
-        classes("pd", if (embedded) "pd-embedded" else "pd-full")
-        if (!embedded && board.nav) classes("pd-open")
-        onKeyDown { if (it.key == "Escape" && window.innerWidth <= 940) board.nav = false }
-    }) {
-        if (language != null) TopBar(board, pages, language)
+    Div({ classes("pd", "pd-embedded") }) {
         Div({ classes("pd-shell") }) {
-            if (!embedded) {
-                if (board.nav) Button({
-                    classes("pd-shade"); attr("aria-label", label("Close", if (tr) "tr" else "en"))
-                    onClick { board.nav = false }
-                })
-                Sidebar(board, flow, pages)
-            }
-            TagElement<org.w3c.dom.HTMLElement>(if (embedded) "div" else "main", {
-                classes("pd-main")
-                if (!embedded) id("main")
-            }) {
-                if (!embedded) Button({ classes("pd-compact-app"); onClick { board.open("apps") } }) {
-                    AppMark(board.app)
-                    Span { Text(board.app.name) }
-                    if (board.app.demo) Small { Text("Demo") }
-                    Icon("down")
-                }
+            Div({ classes("pd-main") }) {
                 Div({ classes("pd-heading") }) {
                     H1 { Text(title) }
                     Div({ classes("pd-actions") }) {
@@ -62,14 +29,13 @@ internal fun Dashboard(board: Planner, pages: Boolean, language: ((String) -> Un
                         else Span { Text(local("Read only", "Salt okunur")) }
                     }
                 }
-                if (embedded) {
-                    if (board.app.demo) Message(local("Demo workspace · Simulated store activity", "Demo çalışma alanı · Simüle edilen mağaza işlemleri"))
-                    Div({ classes("pd-tabs") }) {
-                        MenuItem(board, "dashboard", "grid", t("Dashboard"))
-                        MenuItem(board, "overview", "layers", t("Publishing overview"))
-                        A(href = board.projectUrl + "/listing#" + board.store.id) { Text(board.store.name + " · " + t("Listing")); Icon("arrow") }
-                        A(href = board.projectUrl + "/releases") { Text(t("Releases")); Icon("arrow") }
-                    }
+                if (board.app.demo) Message(local("Demo workspace · Simulated store activity", "Demo çalışma alanı · Simüle edilen mağaza işlemleri"))
+                Div({ classes("pd-tabs") }) {
+                    MenuItem(board, "dashboard", "grid", t("Dashboard"))
+                    MenuItem(board, "overview", "layers", t("Publishing overview"))
+                    A(href = board.projectUrl + "/listing#" + board.store.id) { Text(board.store.name + " · " + t("Listing")); Icon("arrow") }
+                    A(href = board.projectUrl + "/releases#" + board.store.id) { Text(t("Releases")); Icon("arrow") }
+                    Button({ onClick { board.open("help") } }) { Text(t("Help")) }
                 }
                 if (overview) OverviewTable(board)
                 else Div({ classes("pd-columns") }) {
@@ -80,21 +46,14 @@ internal fun Dashboard(board: Planner, pages: Boolean, language: ((String) -> Un
                     Stores(board, flow)
                 }
                 Div({ classes("pd-foot") }) {
-                    Icon(if (embedded) "group" else "device")
-                    Text(if (embedded) local("Workspace plan", "Çalışma alanı planı")
-                        else local("Browser storage", "Tarayıcı depolama alanı"))
+                    Icon("group")
+                    Text(local("Workspace plan", "Çalışma alanı planı"))
                     Text(local(" · Progress is self-reported. No automatic submissions.", " · İlerleme manuel kaydedilir. Otomatik gönderim yapılmaz."))
                 }
             }
         }
         when (board.popup) {
             "fees" -> PanelDialog(board, t("App stores")) { StoreDirectory() }
-            "package" -> PanelDialog(board, t("App stores")) {
-                FormatPreview(board.app.destinations) { board.addDestination(it) }
-            }
-            "console" -> PanelDialog(board, "Mobimarkt Console") {
-                AccountEntry(null, pages, requestedAccount() == "register")
-            }
             "connection" -> PanelDialog(board, board.store.name) {
                 ConnectionGuide(board.store)
                 AccountNotice()
@@ -102,7 +61,7 @@ internal fun Dashboard(board: Planner, pages: Boolean, language: ((String) -> Un
             }
             "task" -> board.task?.let { (stage, step) -> TaskDialog(board, stage, step) }
             "release", "details" -> ReleaseDialog(board)
-            "help" -> HelpDialog(board, pages)
+            "help" -> HelpDialog(board)
             "stores" -> PanelDialog(board, t("App stores")) {
                 StoreRows(board)
                 External(board.store.console, t("Official console"))
@@ -111,62 +70,6 @@ internal fun Dashboard(board: Planner, pages: Boolean, language: ((String) -> Un
                     Action(t("Set up app record"), secondary = true) { board.edit(null, step) }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun TopBar(board: Planner, pages: Boolean, language: (String) -> Unit) {
-    Header({ classes("pd-top") }) {
-        val menu = local("Navigation menu", "Gezinme menüsü")
-        Button({ classes("pd-icon-button"); attr("aria-label", menu); attr("aria-expanded", board.nav.toString())
-            onClick { board.nav = !board.nav } }) { Icon("menu") }
-        Button({ classes("pd-brand"); onClick { board.navigate("dashboard") } }) {
-            Img("brand/mobimarkt-mark.png", ""); Text("Mobimarkt")
-        }
-        Div({ classes("pd-tools") }) {
-            A(href = repoUrl, attrs = { attr("target", "_blank"); attr("rel", "noopener noreferrer"); attr("aria-label", "GitHub") }) {
-                Icon("github"); Span { Text("GitHub") }
-            }
-            Div({ classes("pd-language") }) {
-                Icon("globe")
-                Choices("Language", Locale.current, Languages.toList(), language)
-            }
-            val help = t("Help")
-            Button({ classes("pd-icon-button"); attr("aria-label", help); onClick { board.open("help") } }) { Icon("help") }
-            if (pages) Button({ classes("pd-login"); onClick { board.open("console") } }) {
-                Text(if (kotlinx.browser.document.querySelector("base[data-console]") != null) t("Sign in") else "Console")
-            } else A(href = "/workspace", attrs = { classes("pd-login") }) { Text("Console") }
-        }
-    }
-}
-
-@Composable
-private fun Sidebar(board: Planner, flow: StoreWorkflow, pages: Boolean) {
-    Aside({ classes("pd-side") }) {
-        val apps = local("Switch application", "Uygulama değiştir")
-        Button({ classes("pd-app"); attr("aria-label", apps); onClick { board.open("apps") } }) {
-            AppMark(board.app)
-            Div {
-                Span({ classes("pd-strong") }) { Text(board.app.name) }
-                Small { Text(if (board.app.demo) local("Demo app", "Demo uygulama") else local("Local app", "Yerel uygulama")) }
-            }
-            Icon("down")
-        }
-        Nav {
-            A(href = "./#apps") { Icon("store"); Text(local("All apps","Tüm uygulamalar")) }
-            MenuItem(board, "dashboard", "grid", t("Dashboard"))
-            MenuItem(board, "overview", "layers", t("Publishing overview"))
-            H3 { Text(t("App setup")) }
-            flow.setup.forEach { MenuItem(board, it.id, it.icon, it.title) }
-            H3 { Text(t("Test and release")) }
-            flow.tracks.forEach { MenuItem(board, it.id, it.icon, it.title) }
-        }
-        Div({ classes("pd-side-bottom") }) {
-            Button({ onClick { board.open("settings") } }) { Icon("settings"); Text(t("App settings")) }
-            A(href = if (pages) repoUrl + "#readme" else "/about", attrs = {
-                if (pages) { attr("target", "_blank"); attr("rel", "noopener noreferrer") }
-            }) { Icon("book"); Text(if (pages) t("Documentation") else local("About Mobimarkt", "Mobimarkt hakkında")); Icon("external") }
         }
     }
 }
@@ -198,9 +101,6 @@ private fun Stores(board: Planner, flow: StoreWorkflow) {
             Button({ onClick { board.open("fees") } }) {
                 Text(local("Compare stores", "Mağazaları karşılaştır")); Icon("right")
             }
-            if (board.projectUrl == null) Button({ onClick { board.open("package") } }) {
-                Text(local("Find stores for a package","Paket için mağaza bul")); Icon("right")
-            }
         }
         Section({ classes("pd-card", "pd-links") }) {
             H2 { Text(local("Quick links", "Hızlı bağlantılar")) }
@@ -217,7 +117,7 @@ private fun Stores(board: Planner, flow: StoreWorkflow) {
                     Text(t("Set up app record")); Icon(if (board.answer(null, step)?.complete == true) "check" else "right")
                 }
             }
-            board.projectUrl?.let { base ->
+            board.projectUrl.let { base ->
                 listOf("stores" to "Store mapping", "media" to "Builds and media", "screenshots" to "Screenshot studio").forEach { (path, key) ->
                     A(href = "$base/$path") { Text(t(key)); Icon("right") }
                 }
@@ -351,9 +251,6 @@ private fun Tracks(board: Planner, flow: StoreWorkflow, single: Stage?) {
                 }
                 if (locked) Button({ classes("pd-link"); onClick { board.navigate("dashboard") } }) {
                     Text(t("App setup")); Icon("arrow")
-                }
-                if (board.projectUrl == null && stage.id != "early" && board.release.answers[board.store.id]?.get(stage.id + ".build") == null) {
-                    P { Text(local("No build recorded in this plan yet.", "Bu planda henüz paket kaydı yok.")) }
                 }
                 Steps(board, stage, setup = false, locked)
             }

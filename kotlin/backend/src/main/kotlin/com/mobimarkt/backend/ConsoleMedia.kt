@@ -24,10 +24,11 @@ import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.PutObjectRequest
 
-internal class ObjectStore {
-    private val data = Path.of(System.getenv("MOBIMARKT_DATA_DIR") ?: ".mobimarkt").toAbsolutePath()
+internal class ObjectStore(
+    private val data: Path = Path.of(System.getenv("MOBIMARKT_DATA_DIR") ?: ".mobimarkt").toAbsolutePath(),
+    private val bucket: String? = System.getenv("MOBIMARKT_S3_BUCKET")
+) {
     private val objects = data.resolve("objects")
-    private val bucket = System.getenv("MOBIMARKT_S3_BUCKET")
     private val client by lazy {
         S3Client.builder().region(Region.of(System.getenv("AWS_REGION") ?: "us-east-1")).apply {
             System.getenv("MOBIMARKT_S3_ENDPOINT")?.let {endpointOverride(URI(it));forcePathStyle(true)}

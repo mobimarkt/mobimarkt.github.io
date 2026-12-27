@@ -1,7 +1,6 @@
 package com.mobimarkt.backend
 
 import com.mobimarkt.contracts.ListingEdit
-import com.mobimarkt.contracts.MobileSubmit
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,8 +10,8 @@ import kotlinx.serialization.json.Json
 
 class MobileContractsTest {
     @Test fun mobileInputRejectsUnknownFields() {
-        assertFailsWith<SerializationException> { codec.decodeFromString<ListingEdit>("""{"description":"Edit","title":"Restricted"}""") }
-        assertFailsWith<SerializationException> { codec.decodeFromString<MobileSubmit>("""{"planId":"id","planHash":"hash","targetIds":[],"buildId":"restricted"}""") }
+        assertFailsWith<SerializationException> { codec.decodeFromString<ListingEdit>("""{"description":"Edit","privacy":"Restricted"}""") }
+        assertFailsWith<SerializationException> { codec.decodeFromString<WebSubmit>("""{"planId":"id","planHash":"hash","targetIds":[],"buildId":"restricted"}""") }
     }
 
     @Test fun canonicalPlanIgnoresObjectKeyOrderButKeepsArrayOrder() {

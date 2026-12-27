@@ -1,6 +1,6 @@
 # Mobimarkt Console accounts
 
-Mobimarkt has two separate data locations. The public planner holds local drafts in the current browser. The account console runs on an HTTPS Ktor host with PostgreSQL. It creates an empty personal workspace after the first successful two-factor login. It never uploads local plans during login. Keep the Pages origin dedicated to trusted projects. All scripts on that origin can access the planner's local data. The console serves private data and session cookies on its own host.
+Mobimarkt requires an account. The HTTPS Ktor host stores workspaces and sessions in PostgreSQL. The first successful two-factor login creates an empty personal workspace. GitHub Pages links to the HTTPS console for registration and sign-in. The old browser planner, guest links and demo endpoint are retired. Legacy browser drafts stay untouched on the device.
 
 ## Use an account
 
@@ -12,9 +12,9 @@ Mobimarkt has two separate data locations. The public planner holds local drafts
 
 ## Run the console
 
-Choose a stable HTTPS console host distinct from GitHub Pages, e.g. `https://console.example.org`. You can keep `https://mobimarkt.github.io/` as the entry point. Its DNS remains with GitHub.
+Use the [GitHub and Render setup](hosting.md) or choose a stable HTTPS console host distinct from GitHub Pages, e.g. `https://console.example.org`. You can keep `https://mobimarkt.github.io/` as the entry point. Its DNS remains with GitHub.
 
-Set environment variables through a private server secret manager. Use a dedicated PostgreSQL database, restrict its network access, protect backups and configure TLS for remote connections. The root Compose example is a local demo. Use [the console configuration](../deploy/console.compose.yaml) for accounts.
+Set environment variables through a private server secret manager. Use a dedicated PostgreSQL database, restrict its network access, protect backups and configure TLS for remote connections. The root Compose example uses a separate local PostgreSQL volume and requires a trusted identity provider. Use [the console configuration](../deploy/console.compose.yaml) for accounts.
 
 | Variable | Meaning |
 | --- | --- |
@@ -22,7 +22,7 @@ Set environment variables through a private server secret manager. Use a dedicat
 | `MOBIMARKT_DEMO` | `0` in production. The dedicated Compose file sets it explicitly |
 | `DATABASE_URL` | Private PostgreSQL URL with a dedicated role |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Trusted issuer and confidential web client |
-| `MOBIMARKT_PAGES_ORIGIN` | `https://mobimarkt.github.io` when login begins on Pages. Set to an empty value for a standalone console |
+| `MOBIMARKT_PAGES_ORIGIN` | Leave empty for same-origin forms. Only set this for a separately trusted form host |
 
 The console address appears in the public browser build. Keep database access, management endpoints and private credentials outside Pages settings. Do not log form bodies, cookie values, authorization codes or keys.
 
@@ -46,11 +46,11 @@ The services bind to loopback ports 8180 and 8181. Forward HTTPS to the matching
 
 ### GitHub Pages
 
-1. Deploy the console, verify `/readyz` and confirm that the anonymous `/api/console/session` response shows the expected login origin, OIDC enabled, demo mode disabled and no workspaces.
-2. Set the public GitHub Actions variable `MOBIMARKT_CONSOLE_ORIGIN` to the same HTTPS address as `MOBIMARKT_ORIGIN`. Rebuild the Pages workflow. It checks the anonymous session and readiness before deployment. Clear the variable and rebuild to keep the planner available without sign-in.
+1. Deploy the console, verify `/readyz` and confirm that the anonymous `/api/console/session` response shows the console URL as the login origin, OIDC enabled, demo mode disabled and no workspaces.
+2. Set the public GitHub Actions variable `MOBIMARKT_CONSOLE_ORIGIN` to the same HTTPS address as `MOBIMARKT_ORIGIN`. Rebuild the Pages workflow. It checks the anonymous session and readiness before deployment. Clearing the variable and rebuilding disables account links and keeps the public store directory available.
 3. Complete registration and two independent sign-ins on a test account. Confirm login fails if either factor is missing, logout revokes the session and another account cannot see the project.
 
-The Pages form posts the requested action, destination, email and any registration details to `/auth/start`. The email is passed to the issuer as an OIDC login hint. Redact query strings from identity logs. Registration records are bound to the verified subject and email before the first two-factor sign-in. Pending profiles expire after one day. Company details are self-reported and confer no additional privileges. Only this route accepts the configured Pages origin. Login and registration share a limit of 30 starts per minute per network peer. With a reverse proxy the application sees the proxy address, so configure per-client limits there too.
+The static site blocks form submission. It links to the console, which posts the requested action, destination, email and registration details to `/auth/start` on its own origin. The email is passed to the issuer as an OIDC login hint and must match the verified claim at callback. Redact query strings from identity logs. Registration records are bound to the verified subject and email before the first two-factor sign-in. Pending profiles expire after one day. Company details are self-reported and confer no additional privileges. Only this route accepts an optional additional trusted origin. Login and registration share a limit of 30 starts per minute per network peer. With a reverse proxy the application sees the proxy address. Apply per-client limits at the edge and monitor for shared network throttling.
 
 There is no cross-origin data API. The callback consumes one state, validates the nonce and signed claims, then issues a Secure, HttpOnly, SameSite=Lax cookie for 12 hours. The database keys accounts by issuer and subject. The account migration clears prior non-demo browser sessions and pending logins. Back up the database before upgrading.
 

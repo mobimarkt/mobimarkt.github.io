@@ -17,7 +17,7 @@ import java.util.Base64
 import java.util.UUID
 import kotlinx.serialization.json.*
 
-internal class Problem(val status: Int, val code: String, override val message: String) : RuntimeException(message)
+internal open class Problem(val status: Int, val code: String, override val message: String) : RuntimeException(message)
 
 internal fun demand(condition: Boolean, status: Int, code: String, message: String) {
     if (!condition) throw Problem(status, code, message)
@@ -67,12 +67,12 @@ internal data class Settings(
             origin = requireNotNull(System.getenv("MOBIMARKT_ORIGIN")) { "MOBIMARKT_ORIGIN is required" }.trimEnd('/'),
             port = System.getenv("MOBIMARKT_KTOR_PORT")?.toInt() ?: 8180,
             host = System.getenv("MOBIMARKT_KTOR_HOST") ?: "127.0.0.1",
-            demo = System.getenv("MOBIMARKT_DEMO") == "1",
+            demo = false,
             webRoot = Path.of(System.getenv("MOBIMARKT_WEB_ROOT") ?: "kotlin/web/build/dist/js/productionExecutable").toAbsolutePath()
         ).also { settings ->
-            require(originPattern.matches(settings.origin) ||
-                settings.demo && Regex("^http://(?:localhost|127\\.0\\.0\\.1|10\\.0\\.2\\.2):[0-9]{1,5}$").matches(settings.origin)) {
-                "MOBIMARKT_ORIGIN must use HTTPS outside loopback demo"
+            require(System.getenv("MOBIMARKT_DEMO") != "1") { "Demo access was retired. Configure an HTTPS account console." }
+            require(originPattern.matches(settings.origin)) {
+                "MOBIMARKT_ORIGIN must use HTTPS."
             }
         }
     }
@@ -139,7 +139,7 @@ internal class Pg(settings: Settings) : AutoCloseable {
 }
 
 private val schemaMigrations = listOf("001_initial.sql", "mobile.sql", "002_console_features.sql", "003_web_sessions.sql",
-    "004_console_accounts.sql", "005_registration_profiles.sql")
+    "004_console_accounts.sql", "005_registration_profiles.sql", "006_store_dispatches.sql")
 
 internal fun Connection.execute(sql: String, vararg params: Any?): Int = prepareStatement(sql).use { statement ->
     params.forEachIndexed { index, value -> statement.setObject(index + 1, value) }

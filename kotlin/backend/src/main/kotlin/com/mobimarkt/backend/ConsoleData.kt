@@ -10,7 +10,7 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
     fun session(cookie:String?,country:String?) = pg.transaction { db ->
         val session=db.browserOrNull(cookie,settings)
         buildJsonObject {
-            put("demoAvailable",settings.demo)
+            put("demoAvailable",false)
             put("oidcAvailable",auth.enabled)
             if (auth.enabled) put("loginOrigin", auth.loginOrigin)
             if(country!=null)put("currency",com.mobimarkt.contracts.marketCurrency(country))
@@ -58,23 +58,7 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
         val browser=db.browser(cookie,settings)
         demand(name.trim().length in 1..100&&name.none(Char::isISOControl),422,"INVALID_NAME","Enter a workspace name.")
         db.limits("create-workspace:"+browser.subject,10,3600)
-        seed(db,browser.subject,browser.name,browser.demo,name.trim(),false)
-    }
-
-    fun demo(cookie:String?,peer:String):Pair<String,String> {
-        demand(settings.demo,404,"DEMO_DISABLED","Demo is disabled.")
-        val browser=pg.transaction{db->db.browserOrNull(cookie,settings)}
-        if(browser?.demo==true) {
-            val workspace=pg.transaction{ db->db.query("""SELECT data FROM workspaces WHERE (data->>'demo')::boolean
-               AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'members') m WHERE m->>'subject'=?) LIMIT 1""",browser.subject){it.json()}.firstOrNull()}
-            if(workspace!=null)return cookie!! to workspace.text("slug")
-        }
-        val subject="demo:"+UUID.randomUUID()
-        val workspace=pg.transaction{ db->
-            db.limits("demo-console:$peer",30,60)
-            seed(db,subject,"Demo operator",true,"Studio Workspace",true)
-        }
-        return auth.demoSession(subject) to workspace.text("slug")
+        seed(db,browser.subject,browser.name,browser.demo,name.trim())
     }
 
     fun savePlanner(cookie: String?, slug: String, project: UUID, plan: PublishingPlan) =
@@ -171,41 +155,19 @@ internal fun Connection.personalWorkspace(subject: String, actor: String, profil
         it.getString("slug")
     }.singleOrNull()
     if (existing != null) return existing
-    val workspace = seed(this, subject, actor, false, profile?.text("company").orEmpty().ifBlank { "Personal workspace" }, false)
+    val workspace = seed(this, subject, actor, false, profile?.text("company").orEmpty().ifBlank { "Personal workspace" })
     execute("INSERT INTO console_accounts(subject,home,profile) VALUES (?,?,?::jsonb)", subject, checkedUuid(workspace.text("id")), profile?.toString())
     return workspace.text("slug")
 }
 
-private fun seed(db:Connection,subject:String,actor:String,demo:Boolean,name:String,fixture:Boolean):JsonObject{
+internal fun seed(db:Connection,subject:String,actor:String,demo:Boolean,name:String):JsonObject{
     val id=UUID.randomUUID()
     val slug=name.lowercase().replace(Regex("[^a-z0-9]+"),"-").trim('-').take(40).ifEmpty{"workspace"}+"-"+id.toString().take(8)
-    val projectId=UUID.randomUUID().toString()
     val members=buildJsonObject{put("subject",subject);put("name",actor);put("role","OWNER")}
-    val project=buildJsonObject{
-        put("id",projectId);put("name","Studio Notes");put("android","com.mobimarkt.studionotes");put("ios","com.mobimarkt.studionotes")
-        put("revision",1);put("locale","en-US")
-        put("listing", buildJsonObject { put("en-US",buildJsonObject {
-            put("title","Studio Notes");put("summary","A calmer place for your ideas.");put("description","Capture ideas and organize your notes.")
-            put("subtitle","");put("keywords","");put("notes","Improved offline sync.");put("support","");put("privacy","")
-        }) })
-        put("overrides",JsonObject(emptyMap()))
-        put("storeApps", buildJsonObject {StoreCatalog.forEach{put(it.id,"fixture-"+it.id.lowercase())}})
-    }
-    val files=listOf("AAB","APK","IPA").map{format->
-        buildJsonObject{put("id",UUID.randomUUID().toString());put("projectId",projectId);put("name","studio-notes."+format.lowercase())
-            put("kind","build");put("format",format);put("bytes",450000);put("sha256",digest("fixture:"+format))
-            put("media","application/zip");put("inspection","DEMO_FIXTURE");put("identifier","com.mobimarkt.studionotes");put("versionCode","25");put("createdAt",now())
-        }
-    }
     val result=buildJsonObject{
         put("id",id.toString());put("slug",slug);put("name",name);put("demo",demo);put("language","en");put("timezone","UTC");put("separateApproval",false)
         put("members",JsonArray(listOf(members)))
-        for(key in listOf("invites","assignments","releases","apiClients"))put(key,JsonArray(emptyList()))
-        put("projects",JsonArray(if(fixture)listOf(project)else emptyList()))
-        put("files",JsonArray(if(fixture)files else emptyList()))
-        put("connections",JsonArray(if(fixture)StoreCatalog.map{store-> buildJsonObject{
-            put("store",store.id);put("label",store.name+" fixture");put("region","Demo");put("state","DEMO");put("updatedAt",now())
-        }}else emptyList()))
+        for(key in listOf("invites","assignments","releases","apiClients","projects","files","connections"))put(key,JsonArray(emptyList()))
     }
     db.execute("INSERT INTO workspaces VALUES (?,?,?::jsonb)",id,slug,result.toString())
     db.audit(result,actor,"workspace.created",id.toString())

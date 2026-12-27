@@ -86,7 +86,7 @@ class ConsoleAccountsTest {
             suspend fun start(origin:String=options.pages, action:String="login") = http.post("/auth/start") {
                 header(HttpHeaders.Origin,origin)
                 contentType(ContentType.Application.FormUrlEncoded)
-                setBody("action=$action")
+                setBody("action=$action&email=test%40example.org")
             }
             assertEquals(404,http.get("/auth/login").status.value)
             assertEquals(403,start("https://other.github.io").status.value)
@@ -112,8 +112,37 @@ class ConsoleAccountsTest {
         }
     }
 
+    @Test fun localLoginAndSignupStayBoundToTheRequestedEmailAndDestination() = database { pg,settings,auth ->
+        assertEquals("EMAIL",assertFailsWith<Problem>{
+            auth.begin(settings.origin,"/workspace","login","localhost")
+        }.code)
+        val (state, url) = auth.begin(settings.origin,"/mobile/connect","login","localhost","other@example.org")
+        nonce = parseQueryString(URI(url).rawQuery)["nonce"]!!
+        val failure = assertFailsWith<LoginNotice> { auth.callback(state,state,"code") }
+        assertEquals("PROFILE_MISMATCH",failure.code)
+        assertTrue(failure.mobile)
+        assertTrue(pg.transaction { it.query("SELECT * FROM sessions"){1}.isEmpty() })
+        val login = attempt(auth,next="/mobile/connect")
+        proof = listOf("pwd")
+        val missing = assertFailsWith<LoginNotice>{auth.callback(login,login,"code")}
+        assertEquals("MFA_REQUIRED",missing.code)
+        assertTrue(missing.mobile)
+    }
+
+    @Test fun enrollmentExpiryAndOriginChecksApplyToBothForms() = database { pg,settings,auth ->
+        val state = attempt(auth,"register")
+        assertFailsWith<Problem> { auth.callback(state,"unrelated","code") }
+        pg.transaction { it.execute("UPDATE oidc_attempts SET expires=now()-interval '1 minute'") }
+        assertEquals("LOGIN_EXPIRED",assertFailsWith<Problem> { auth.callback(state,state,"code") }.code)
+        for (origin in listOf(null,"null","https://other.example",settings.origin+".example"))
+            assertEquals(403,assertFailsWith<Problem>{
+                auth.begin(origin,"/workspace","register","peer","test@example.org","individual","Test User")
+            }.status)
+        assertTrue(pg.transaction { it.query("SELECT * FROM pending_profiles"){1}.isEmpty() })
+    }
+
     @Test fun loginAndRegistrationShareAPerPeerLimit() = database { pg,_,auth ->
-        repeat(30) { auth.begin(options.pages,"/workspace","login","192.0.2.1") }
+        repeat(30) { auth.begin(options.pages,"/workspace","login","192.0.2.1","test@example.org") }
         assertEquals(429, assertFailsWith<Problem> {
             auth.begin(options.pages,"/workspace","register","192.0.2.1","test@example.org","individual","Test")
         }.status)

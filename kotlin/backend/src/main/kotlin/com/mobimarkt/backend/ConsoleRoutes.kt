@@ -30,10 +30,29 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
             demand(call.request.contentType().withoutParameters() == ContentType.Application.FormUrlEncoded,
                 415,"CONTENT_TYPE","Use the sign-in form.")
             val fields = parseQueryString(call.receiveChannel().limited(8192).toString(Charsets.UTF_8))
-            val (state,url) = withContext(Dispatchers.IO) {
-                data.auth.begin(call.request.headers[HttpHeaders.Origin], fields["continue"].orEmpty(),
-                    fields["action"].orEmpty(), call.request.local.remoteAddress, fields["email"].orEmpty().trim(),
-                    fields["accountType"].orEmpty(), fields["fullName"].orEmpty(), fields["company"].orEmpty())
+            val (state,url) = try {
+                withContext(Dispatchers.IO) {
+                    data.auth.begin(call.request.headers[HttpHeaders.Origin], fields["continue"].orEmpty(),
+                        fields["action"].orEmpty(), call.request.local.remoteAddress, fields["email"].orEmpty().trim(),
+                        fields["accountType"].orEmpty(), fields["fullName"].orEmpty(), fields["company"].orEmpty())
+                }
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                val reason = when (failure) {
+                    is Problem -> when (failure.status) {
+                        422 -> "profile"
+                        429 -> "limit"
+                        502,503 -> "unavailable"
+                        else -> throw failure
+                    }
+                    is java.io.IOException -> "unavailable"
+                    else -> throw failure
+                }
+                val screen = if (fields["action"] == "register") "/register" else "/sign-in"
+                val next = if (fields["continue"] == "/mobile/connect") "&continue=mobile" else ""
+                call.response.header(HttpHeaders.Location, "$screen?notice=$reason$next")
+                call.respond(HttpStatusCode.SeeOther)
+                return@safe
             }
             call.sessionCookie(state,600,"mobimarkt_oidc")
             // End the cross-origin form navigation here. Only this document navigates to the trusted issuer.
@@ -53,22 +72,21 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
                 val (token,next)=withContext(Dispatchers.IO){data.auth.callback(call.request.queryParameters["state"],call.request.cookies["mobimarkt_oidc"],call.request.queryParameters["code"])}
                 call.sessionCookie(token)
                 call.respondRedirect(next)
+            } catch (_:java.io.IOException) {
+                call.respondRedirect("/sign-in?notice=unavailable")
+            } catch (_:java.text.ParseException) {
+                call.respondRedirect("/sign-in?notice=retry")
             } catch (error:Problem) {
                 val reason = when(error.code) {
                     "REGISTERED" -> "registered"
                     "MFA_REQUIRED" -> "mfa"
                     "EMAIL_REQUIRED" -> "email"
+                    "PROFILE_MISMATCH" -> "mismatch"
                     else -> "retry"
                 }
-                call.respondRedirect("/sign-in?notice=$reason")
+                val next = if ((error as? LoginNotice)?.mobile == true) "&continue=mobile" else ""
+                call.respondRedirect("/sign-in?notice=$reason$next")
             }
-        }
-    }
-    post("/auth/demo"){
-        call.safe{
-            call.checkBrowserOrigin(settings)
-            val (token,slug)=withContext(Dispatchers.IO){data.demo(call.request.cookies["mobimarkt_session"],call.request.local.remoteAddress)}
-            call.sessionCookie(token);call.response.header(HttpHeaders.Location,"/w/$slug");call.respond(HttpStatusCode.SeeOther)
         }
     }
     post("/auth/logout"){
@@ -310,7 +328,7 @@ internal fun Route.consoleWeb(root: Path){
         }
     }
     get("/"){call.shell()}
-    listOf("/about","/pricing","/mobile","/mobile/connect","/docs","/status","/sign-in","/register","/demo","/workspace").forEach{path->get(path){call.shell()}}
+    listOf("/about","/pricing","/mobile","/mobile/connect","/docs","/status","/sign-in","/register","/workspace").forEach{path->get(path){call.shell()}}
     get("/w/{rest...}"){call.shell()}
     staticFiles("/brand",root.resolve("brand").toFile())
     for(file in consoleEntryFiles.drop(1) + listOf("style.css","favicon.ico")){

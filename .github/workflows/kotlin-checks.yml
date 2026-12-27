@@ -6,6 +6,15 @@ on:
 permissions:
   contents: read
 jobs:
+  hosted-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test the Render gateway, identity and Ktor images with disposable databases
+        run: bash deploy/host/test-stack.sh
   web-and-api:
     runs-on: ubuntu-latest
     services:
@@ -21,10 +30,6 @@ jobs:
           --health-cmd "pg_isready -U mobimarkt -d mobimarkt"
           --health-interval 5s --health-timeout 3s --health-retries 12
     env:
-      DATABASE_URL: postgres://mobimarkt:mobimarkt-test@127.0.0.1:5432/mobimarkt
-      MOBIMARKT_DEMO: "1"
-      MOBIMARKT_ORIGIN: http://localhost:8180
-      MOBIMARKT_TEST_ORIGIN: http://localhost:8180
       MOBIMARKT_TEST_DATABASE_URL: postgres://mobimarkt:mobimarkt-test@127.0.0.1:5432/mobimarkt
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       MOBIMARKT_CONSOLE_ORIGIN: ${{ vars.MOBIMARKT_CONSOLE_ORIGIN }}
@@ -33,6 +38,7 @@ jobs:
       - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       - name: Validate the console deployment with synthetic settings
         env:
+          DATABASE_URL: ${{ env.MOBIMARKT_TEST_DATABASE_URL }}
           MOBIMARKT_ORIGIN: https://console.example.org
           OIDC_ISSUER: https://identity.example.org/realms/mobimarkt
           OIDC_CLIENT_SECRET: fixture
@@ -44,10 +50,6 @@ jobs:
       - run: kotlin/gradlew -p kotlin -PserverOnly :backend:installDist :web:pagesDistribution :tools:installDist --no-daemon
       - run: |
           export MOBIMARKT_BROWSER_EXECUTABLE="$(command -v google-chrome)"
-          kotlin/backend/build/install/backend/bin/backend > ktor-test.log 2>&1 &
-          service=$!
-          trap 'kill "$service" 2>/dev/null || true' EXIT
-          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8180/readyz
           kotlin/gradlew -p kotlin -PserverOnly :backend:test :tools:test --no-daemon
       - name: Check the account console before enabling sign-in on Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private && env.MOBIMARKT_CONSOLE_ORIGIN != ''
@@ -58,7 +60,7 @@ jobs:
             curl --proto '=https' --fail --silent --show-error --max-time 12 --retry 2 --max-filesize 32768 "$console/$1"
           }
           fetch readyz | jq -e '.status == "ok" and .service == "mobimarkt-ktor" and .demo == false' >/dev/null
-          fetch api/console/session | jq -e --arg origin "https://${GITHUB_REPOSITORY_OWNER,,}.github.io" '
+          fetch api/console/session | jq -e --arg origin "$console" '
             .demoAvailable == false and .oidcAvailable == true and .loginOrigin == $origin
             and .workspaces == [] and (has("email") | not)' >/dev/null
       - name: Package the tested static site
@@ -67,7 +69,7 @@ jobs:
         with:
           path: kotlin/web/build/pages
   pages:
-    needs: web-and-api
+    needs: [web-and-api, hosted-stack]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
     runs-on: ubuntu-latest
     permissions:

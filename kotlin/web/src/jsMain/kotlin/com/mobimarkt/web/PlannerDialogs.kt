@@ -60,32 +60,6 @@ internal fun PanelDialog(board: Planner, caption: String, content: @Composable (
 }
 
 @Composable
-internal fun AppForm(board: Planner) {
-    val create = board.popup == "add"
-    val initial = board.app.takeUnless { create }
-    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
-    var android by remember(initial) { mutableStateOf(initial?.android.orEmpty()) }
-    var ios by remember(initial) { mutableStateOf(initial?.ios.orEmpty()) }
-    val identifier = Regex("[A-Za-z][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+)+")
-    val formatOk = listOf(android, ios).all { it.isBlank() || (it.length <= 255 && identifier.matches(it.trim())) }
-    PanelDialog(board, t(if (create) "Add app" else "App settings")) {
-        P { Text(local("Plans are saved in this browser. Enter public app information only.",
-            "Planlar bu tarayıcıya kaydedilir. Yalnızca herkese açık uygulama bilgilerini girin.")) }
-        Field(local("App name", "Uygulama adı"), name) { name = it.take(100) }
-        Field("Android package", android) { android = it }
-        Field("iOS bundle ID", ios) { ios = it }
-        if (!formatOk) Message(local("Use a package identifier like com.example.app.", "com.example.app biçiminde bir kimlik kullanın."), true)
-        Div({ classes("pd-buttons") }) {
-            if (!create) Action(t("Add app"), "plus", secondary = true) { board.open("add") }
-            Action(t(if (create) "Create" else "Save"), enabled = !board.busy && formatOk && name.isNotBlank()) {
-                val next = (initial ?: PlannerApp(unique(), name)).copy(name = name.trim(), android = android.trim(), ios = ios.trim())
-                board.update(next) { kotlinx.browser.window.location.hash = "planner" }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun ReleaseDialog(board: Planner) {
     val current = board.release.takeIf { board.popup == "details" }
     var version by remember { mutableStateOf(current?.version.orEmpty()) }
@@ -148,7 +122,7 @@ internal fun TaskDialog(board: Planner, stage: Stage?, step: Step) {
         }
         Div({ classes("pd-tools-row") }) {
             External(board.store.console, t("Official console"))
-            if (board.projectUrl != null && step.tool.isNotBlank()) {
+            if (step.tool.isNotBlank()) {
                 val tools = mapOf("stores" to "Store mapping", "listing" to "Listing", "media" to "Builds and media", "releases" to "Releases")
                 A(href = board.projectUrl + "/" + step.tool) { Text(t(tools.getValue(step.tool))); Icon("arrow") }
             }
@@ -185,18 +159,14 @@ internal fun TaskDialog(board: Planner, stage: Stage?, step: Step) {
 }
 
 @Composable
-internal fun HelpDialog(board: Planner, pages: Boolean) {
+internal fun HelpDialog(board: Planner) {
     PanelDialog(board, local("Publishing guide", "Yayın rehberi")) {
-        if (board.projectUrl == null) P {
-            Text(local("Use the app switcher to add your own app. Local data stays in this browser and is lost if you clear site data.",
-                "Kendi uygulamanızı eklemek için uygulama seçiciyi açın. Yerel veriler bu tarayıcıda kalır ve site verilerini silerseniz kaybolur."))
-        }
         P { Text(local("Select a store, create its app record in the official console, then fill in the setup tasks. Choose an eligible test or production channel for each version.",
             "Bir mağaza seçin, resmî konsolda uygulama kaydını oluşturup kurulum görevlerini doldurun. Her sürüm için uygun test veya üretim kanalını seçin.")) }
         P { Text(local("Open each task for details. Progress records your own checks. Verify changing requirements and complete uploads, declarations and submission in the store.",
             "Ayrıntılar için görevleri açın. İlerleme kendi kontrollerinizi gösterir. Güncel koşulları doğrulayın, yükleme, beyan ve gönderimi mağazada tamamlayın.")) }
         External(board.store.console, board.store.name)
-        if (!pages) A(href = "/docs") { Text(t("Documentation")) }
+        A(href = "/docs") { Text(t("Documentation")) }
         External(repoUrl + "#readme", "GitHub · Mobimarkt")
     }
 }

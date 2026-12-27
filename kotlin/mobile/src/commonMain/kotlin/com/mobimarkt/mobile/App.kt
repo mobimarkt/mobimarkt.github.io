@@ -55,7 +55,7 @@ fun MobimarktApp(origin: String, platform: String, openExternal: (String) -> Uni
                     OutlinedTextField(address, { address = it }, label = { Text("Workspace server") },
                         placeholder = { Text("https://workspace.example.org") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Button(enabled = valid, onClick = { server = value }) { Text("Continue") }
-                    TextButton(onClick = { openExternal("https://mobimarkt.github.io/") }) { Text("Open the public planner") }
+                    TextButton(onClick = { openExternal("https://mobimarkt.github.io/") }) { Text("Open Mobimarkt on the web") }
                 }
             }
         }
@@ -259,11 +259,7 @@ private fun TopBar(workspace: String?, hasDetail: Boolean, onBack: () -> Unit, o
 
 @Composable private fun ReleaseScreen(api: MobimarktApi, account: MobileProfile, release: MobileRelease, busy: Boolean,
     onWork: (suspend () -> Unit) -> Unit, onUpdated: (MobileRelease) -> Unit, onMessage: (String) -> Unit) {
-    var notes by remember(release.revision) { mutableStateOf(release.notes) }
-    var confirm by remember(release.approvedPlan?.hash) { mutableStateOf(false) }
-    var selected by remember(release.approvedPlan?.hash) { mutableStateOf(release.approvedPlan?.targets?.map { it.id }?.toSet().orEmpty()) }
-    var excluded by remember { mutableStateOf(false) }
-    var requestKey by remember { mutableStateOf("") }
+    var notes by remember(release.id, release.revision) { mutableStateOf(release.notes) }
     val plan = release.approvedPlan
     Text(release.projectName + " " + release.version, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     OutlinedButton(enabled = !busy, onClick = { onWork { onUpdated(api.release(release.id)) } }) { Text("Refresh status") }
@@ -285,55 +281,21 @@ private fun TopBar(workspace: String?, hasDetail: Boolean, onBack: () -> Unit, o
                 Text(storeNames[target.store] ?: target.store, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                 Chip(target.state.words())
             }
+            if (target.track.isNotBlank()) Text("Channel · " + target.track.words(), color = muted)
+            Text("Updated · " + target.updatedAt, color = muted, fontSize = 12.sp)
             if (target.note.isNotBlank()) Text(target.note, fontSize = 13.sp, color = muted)
         }
     }
-    if (plan != null && "submit" in account.scopes) {
-        Panel {
-            Text("Approved in the workspace", fontWeight = FontWeight.Bold)
-            Text("Approver · " + plan.approvingName, color = muted)
-            Text(plan.hash, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = muted)
-            Button(enabled = !busy && plan.targets.isNotEmpty(), onClick = { confirm = true; requestKey = api.requestId() }) { Text("Review submission") }
-        }
-    }
-    if (confirm && plan != null) {
-        val needsAck = selected.size != release.targets.size
-        AlertDialog(onDismissRequest = { if (!busy) confirm = false },
-            title = { Text("Submit the approved plan?") },
-            text = {
-                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
-                    plan.targets.forEach { target ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = target.id in selected, onCheckedChange = {
-                                selected = if (it) selected + target.id else selected - target.id
-                                excluded = false
-                                requestKey = api.requestId()
-                            })
-                            Text(storeNames[target.store] ?: target.store)
-                        }
-                    }
-                    if (needsAck) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = excluded, onCheckedChange = { excluded = it; requestKey = api.requestId() })
-                        Text("I acknowledge the excluded targets.")
-                    }
-                    if (account.demo) Text("This submission is simulated.", color = muted)
-                }
-            },
-            confirmButton = { Button(enabled = !busy && selected.isNotEmpty() && (!needsAck || excluded), onClick = {
-                onWork {
-                    api.submit(release, MobileSubmit(plan.id, plan.hash, selected.toList(), excluded), requestKey)
-                    confirm = false
-                    onUpdated(api.release(release.id))
-                    onMessage("Approved targets queued.")
-                }
-            }) { Text("Confirm submission") } },
-            dismissButton = { TextButton(onClick = { confirm = false }, enabled = !busy) { Text("Cancel") } })
+    if (plan != null) Panel {
+        Text("Approved by " + plan.approvingName, fontWeight = FontWeight.Bold)
+        Text("Valid until " + plan.expiresAt, color = muted)
+        Text("Manage approvals and publishing in the web console.", color = muted)
     }
 }
 
 @Composable private fun ProjectScreen(api: MobimarktApi, account: MobileProfile, project: MobileProject, busy: Boolean,
     onWork: (suspend () -> Unit) -> Unit, onMessage: (String) -> Unit) {
-    var locale by remember { mutableStateOf(project.locale) }
+    var locale by remember(project.id) { mutableStateOf(project.locale) }
     var menu by remember { mutableStateOf(false) }
     var listing by remember { mutableStateOf<MobileListing?>(null) }
     var error by remember { mutableStateOf("") }
@@ -346,9 +308,9 @@ private fun TopBar(workspace: String?, hasDetail: Boolean, onBack: () -> Unit, o
     }
     Text(project.name, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Listing", fontWeight = FontWeight.Bold)
+        Text("Store listing", fontWeight = FontWeight.Bold)
         Box {
-            OutlinedButton(onClick = { menu = true }) { Text(locale) }
+            OutlinedButton(enabled = !busy, onClick = { menu = true }) { Text(locale) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 project.locales.forEach { code -> DropdownMenuItem(onClick = { locale = code; menu = false }) { Text(code) } }
             }
@@ -356,22 +318,30 @@ private fun TopBar(workspace: String?, hasDetail: Boolean, onBack: () -> Unit, o
     }
     if (error.isNotEmpty()) Message(error, true)
     val data = listing
-    if (data != null) key(data.locale, data.revision) {
+    Panel {
+        if (project.android.isNotBlank()) Text("Android · " + project.android)
+        if (project.ios.isNotBlank()) Text("iOS · " + project.ios)
+        Text("Mapped stores · " + project.storeCount, color = muted)
+        Text(if ("metadata" in account.scopes) "Edits update the shared listing. Review store overrides and publish on the web." else "Read only", color = muted)
+    }
+    if (data != null) key(project.id, data.locale, data.revision) {
+        var title by remember { mutableStateOf(data.title) }
         var summary by remember { mutableStateOf(data.summary) }
         var description by remember { mutableStateOf(data.description) }
         var notes by remember { mutableStateOf(data.notes) }
         val mayEdit = "metadata" in account.scopes
         Panel {
-            Text(data.title.ifBlank { "Untitled listing" }, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            OutlinedTextField(summary, { summary = it.take(2000) }, label = { Text("Short description") }, readOnly = !mayEdit, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(description, { description = it.take(16000) }, label = { Text("Full description") }, readOnly = !mayEdit,
+            OutlinedTextField(title, { title = it.take(400) }, label = { Text("App name") }, singleLine = true,
+                readOnly = !mayEdit || busy, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(summary, { summary = it.take(2000) }, label = { Text("Short description") }, readOnly = !mayEdit || busy, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(description, { description = it.take(16000) }, label = { Text("Full description") }, readOnly = !mayEdit || busy,
                 modifier = Modifier.fillMaxWidth(), minLines = 3)
-            OutlinedTextField(notes, { notes = it.take(8000) }, label = { Text("Listing release notes") }, readOnly = !mayEdit,
+            OutlinedTextField(notes, { notes = it.take(8000) }, label = { Text("Listing release notes") }, readOnly = !mayEdit || busy,
                 modifier = Modifier.fillMaxWidth(), minLines = 2)
-            val changed = summary != data.summary || description != data.description || notes != data.notes
-            if (mayEdit && changed) Button(enabled = !busy, onClick = {
+            val changed = title != data.title || summary != data.summary || description != data.description || notes != data.notes
+            if (mayEdit && changed) Button(enabled = !busy && (title == data.title || title.isNotBlank()), onClick = {
                 onWork {
-                    listing = api.editListing(project.id, data, ListingEdit(description, summary, notes)); onMessage("Listing text saved.")
+                    listing = api.editListing(project.id, data, ListingEdit(description, summary, notes, title.takeIf { it != data.title })); onMessage("Listing text saved.")
                 }
             }) { Text("Save listing text") }
         }

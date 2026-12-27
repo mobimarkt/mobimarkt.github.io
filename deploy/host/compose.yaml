@@ -1,0 +1,102 @@
+# Disposable CI only. Production uses Render TLS and managed private Postgres.
+name: mobimarkt-test
+services:
+  edge:
+    build:
+      context: .
+      dockerfile: edge.Dockerfile
+    ports:
+      - "127.0.0.1:10000:10000"
+    environment:
+      CONSOLE_UPSTREAM: console:8180
+      IDENTITY_UPSTREAM: identity:8080
+    networks: [console-edge, identity-edge]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  database:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    networks: [database]
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Bootstrap credential required}
+      CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:?App credential required}
+      IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:?Identity credential required}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    security_opt: ["no-new-privileges:true"]
+
+  identity:
+    build: ../identity
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      KC_HOSTNAME: https://${CONSOLE_HOST}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_CACHE: local
+      KC_DB: postgres
+      KC_DB_URL_HOST: database
+      KC_DB_URL_PORT: "5432"
+      KC_DB_URL_DATABASE: identity
+      KC_DB_USERNAME: identity_app
+      KC_DB_PASSWORD: ${IDENTITY_PASSWORD}
+      MOBIMARKT_ORIGIN: https://${CONSOLE_HOST}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Client credential required}
+      MOBIMARKT_SMTP_HOST: ${MOBIMARKT_SMTP_HOST:?Mail host required}
+      MOBIMARKT_SMTP_PORT: ${MOBIMARKT_SMTP_PORT:-587}
+      MOBIMARKT_SMTP_FROM: ${MOBIMARKT_SMTP_FROM:?Sender required}
+      MOBIMARKT_SMTP_USER: ${MOBIMARKT_SMTP_USER:?Mail user required}
+      MOBIMARKT_SMTP_PASSWORD: ${MOBIMARKT_SMTP_PASSWORD:?Mail credential required}
+    networks: [database, identity-edge]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1536m
+
+  console:
+    image: ${CONSOLE_IMAGE:?Use the verified GitHub image digest}
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://console_app:${CONSOLE_PASSWORD}@database:5432/console
+      MOBIMARKT_ORIGIN: https://${CONSOLE_HOST}
+      MOBIMARKT_DEMO: "0"
+      MOBIMARKT_HOSTED_IDENTITY: "1"
+      OIDC_CLIENT_ID: mobimarkt
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      MOBIMARKT_PUBLISH_STORES: ""
+    volumes:
+      - media:/data
+    healthcheck:
+      test: ["CMD", "java", "-Xmx48m", "-cp", "/app/backend/lib/*", "com.mobimarkt.backend.ConsoleProbe"]
+      interval: 20s
+      timeout: 12s
+      retries: 5
+      start_period: 60s
+      start_interval: 5s
+    networks: [database, console-edge]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 1536m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+
+networks:
+  database:
+    internal: true
+  console-edge: {}
+  identity-edge: {}
+volumes:
+  postgres:
+  media:

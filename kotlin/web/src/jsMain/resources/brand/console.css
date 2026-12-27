@@ -29,10 +29,6 @@
 .welcome .account-submit, .welcome .account-submit:hover:not(:disabled) { gap:12px; height:46px; border-radius:24px; color:white; }
 .welcome .account-submit:disabled { opacity:1; color:#566276; background:#e7ebf2; }
 .unavailable { text-align:center; }
-.pd .guest-link { color:#1459bb; gap:15px; border:1px solid #cbdbf5; background:#eff5ff; border-radius:16px; padding:19px 24px; font-size:16px; font-weight:600; }
-.pd .guest-link:hover { background:#e6f0ff; }
-.guest-link small { display:block; font-weight:400; margin-top:2px; color:#415c80; }
-.guest-link .ico-arrow { margin-left:auto; }
 .store-directory, .package-card { padding:25px 28px; font-size:14px; }
 .store-directory h2, .package-card h2 { font:600 21px/1.3 "Segoe UI",system-ui,sans-serif; margin:0; }
 .filter-pills { display:flex; flex-wrap:wrap; gap:7px; margin:18px 0; }
@@ -122,7 +118,7 @@
     .welcome-grid, .guest-apps { width:calc(100% - 26px); padding:20px 0; }
     .signin-card, .store-directory, .package-card, .channel-card { padding:19px 16px; border-radius:14px; }
     .signin-heading img { width:19%; }
-    .guest-link .ico-grid, .fee-list .fee-row small { display:none; }
+    .fee-list .fee-row small { display:none; }
     .fee-list .fee-row, .suggest .fee-row { grid-template-columns:20px minmax(0,1fr) auto 14px; gap:6px; font-size:13px; }
     .fee-row .pd-logo { width:20px; height:20px; }
     .fee-tag { font-size:11px; padding:4px 7px; }

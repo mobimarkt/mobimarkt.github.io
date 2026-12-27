@@ -100,68 +100,6 @@ private val exampleStates = mapOf("GOOGLE_PLAY" to "LIVE", "APPLE_APP_STORE" to 
     }
 }
 
-internal fun Planner.addDestination(target: StoreInfo) {
-    update(app.copy(destinations = app.destinations + target.id)) {
-        navigate("dashboard",target)
-        window.location.hash = "planner"
-    }
-}
-
-@Composable internal fun GuestApps(apps: List<PlannerApp>, board: Planner) {
-    val rows = apps.flatMap { app ->
-        val targets = StoreCatalog.filter { it.id in app.destinations || (app.demo && it.id in exampleStates) ||
-            (!app.demo && (it.id in app.plan.setup || app.plan.releases.any { r -> it.id in r.answers })) }
-        targets.ifEmpty { listOf(null) }.map { store ->
-            AppRow(app.id, app.name, if (store?.platform == "iOS") app.ios else app.android.ifBlank { app.ios }, store,
-                if (app.demo) exampleStates[store?.id] ?: "DRAFT" else "DRAFT",
-                if (app.demo) "Demo" else local("Local plan","Yerel plan"), app.plan.releases.first().version)
-        }
-    }
-    Div({ classes("hub-heading") }) {
-        H1 { Text(local("All apps","Tüm uygulamalar")) }
-        Div({ classes("pd-actions") }) {
-            Action(local("Check package","Paketi kontrol et"),"document",secondary = true) { board.open("check") }
-            Action(t("Add app"), "plus") { board.open("add") }
-        }
-    }
-    P { Text(local("Guest mode · Demo statuses are simulated. Your own plans stay in this browser.",
-        "Misafir modu · Demo durumları örnektir. Kendi planlarınız bu tarayıcıda saklanır.")) }
-    if (board.popup == "check") PanelDialog(board,local("Find stores for a package","Paket için mağaza bul")) {
-        H3 { Text(board.app.name) }
-        FormatPreview(board.app.destinations + if (board.app.demo) setOf("GOOGLE_PLAY","APPLE_APP_STORE") else emptySet()) { board.addDestination(it) }
-    }
-    Message(board.error, true)
-    AppInventory(rows) { row ->
-        Button({ onClick {
-            val app = apps.first { it.id == row.id }
-            val store = row.store ?: StoreCatalog.first { it.platform == if (app.android.isEmpty() && app.ios.isNotEmpty()) "iOS" else "Android" }
-            board.update(app) {
-                board.navigate("dashboard",store)
-                runCatching { window.sessionStorage.setItem("mobimarkt.plans.v1:" + window.location.pathname + ":" + app.id,
-                    store.id + "/dashboard/" + app.plan.releases.first().version) }
-                window.location.hash = "planner"
-            }
-        } }) { Text(local("Open plan","Planı aç")); Icon("right") }
-    }
-    Div({ classes("hub-bottom") }) {
-        Section({ classes("package-card") }) {
-            H2 { Text(board.app.name) }
-            val setup = StoreWorkflow(board.store,Locale.current == "tr").setupSteps
-            val remaining = setup.filter { board.answer(null,it)?.complete != true }
-            val next = remaining.firstOrNull()
-            Div({ classes("store-cell") }) { StoreMark(board.store); Text(board.store.name) }
-            if (next == null) P { Text(local("App setup complete.","Uygulama kurulumu tamamlandı.")) }
-            else P { Text(local("${remaining.size} setup tasks left. Next up is ${next.title}.",
-                "Kurulumda ${remaining.size} görev kaldı. Sıradaki görev “${next.title}”.")) }
-            Action(local("Continue planning","Plana devam et"), "arrow",secondary = true) {
-                board.navigate("dashboard")
-                window.location.hash = "planner"
-            }
-        }
-        StoreDirectory()
-    }
-}
-
 @Composable internal fun WorkspaceInventory(data: Console) {
     val inventory = data.workspace.obj("inventory")
     val projects = data.workspace.items("projects")

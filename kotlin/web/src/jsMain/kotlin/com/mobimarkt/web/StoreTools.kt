@@ -168,6 +168,12 @@ private fun targetStore(project:JsonObject) = StoreCatalog.find { it.id == windo
         else current.associate { it.string("store") to it.string("buildId") }) }
     var tracks by remember { mutableStateOf(if (requested != null) mapOf(focus.id to requested)
         else current.associate { it.string("store") to it.string("track") }) }
+    var closed by remember { mutableStateOf(current.find { it.string("store") == "GOOGLE_PLAY" &&
+        it.string("track") == "closed" }?.string("destination") ?: data.workspace.obj("playReports")
+        .obj(project.string("android")).obj("tracks").obj("closed").string("track")) }
+    val needsClosed = tracks["GOOGLE_PLAY"] == "closed" && "GOOGLE_PLAY" in selected
+    val validClosed = closed.trim().matches(Regex("[A-Za-z0-9_-]{1,80}")) &&
+        closed.trim().lowercase() !in setOf("beta","production","qa","internal","open","closed")
     val caption = if (previous == null) t("New release") else local("Edit draft","Taslağı düzenle")
     WorkButton(caption,kind="secondary"){ opened = !opened }
     if (!opened) return
@@ -187,30 +193,39 @@ private fun targetStore(project:JsonObject) = StoreCatalog.find { it.id == windo
             val id = store.id
             val choices = builds.filter { it.string("format") in store.formats() }
             val channelOptions = StoreWorkflow(store,Locale.current=="tr").tracks.filter { it.id in store.releaseChannels() }
-            val channel = tracks[id] ?: store.releaseChannels().first()
+            val channel = tracks[id]?.takeIf { it in store.releaseChannels() } ?: store.releaseChannels().first()
             Div({ classes("draft-target") }) {
                 StoreMark(store)
                 Choices(store.name,selected[id].orEmpty(),listOf("" to local("Exclude","Hariç tut")) +
                     choices.map { it.string("id") to it.string("name") }) {
                     selected = if (it.isEmpty()) selected - id else selected + (id to it)
                 }
-                Choices(local("Channel","Kanal"),channel,channelOptions.map { it.id to it.title } +
-                    if (channel == "review") listOf("review" to local("Review","İnceleme")) else emptyList()) { tracks = tracks + (id to it) }
+                Choices(local("Channel","Kanal"),channel,channelOptions.map { it.id to it.title }) { tracks = tracks + (id to it) }
             }
+            if (id == "GOOGLE_PLAY" && needsClosed) {
+                Field(local("Closed track ID","Kapalı test kanalı kimliği"),closed) { closed = it }
+                Small { Text(local("Use the exact custom ID from Play Console.", "Play Console'daki özel kanal kimliğini aynen girin.")) }
+            }
+            if (id in selected && channel == "production") Message(local(
+                "Production selected for ", "Üretim kanalı seçildi · ") + store.name)
         }
         val artifact = builds.filter { it.string("id") in selected.values }
             .minByOrNull { if (it.string("format") == "APK") 0 else if (it.string("format") == "AAB") 1 else 2 }
         if (artifact != null) StoreSuggestions(artifact.string("format"), selected.keys) { store ->
             selected = selected + (store.id to artifact.string("id"))
         }
-        WorkButton("Save draft",!state.busy && version.isNotBlank() && selected.isNotEmpty()) {
+        WorkButton("Save draft",!state.busy && version.isNotBlank() && selected.isNotEmpty() && (!needsClosed || validClosed)) {
             state.run {
                 val body = buildJsonObject {
                     put("version",version); put("notes",notes)
                     if (previous != null) put("sourceCommit",previous.string("sourceCommit"))
                     put("targets",JsonArray(selected.map { (id,build) ->
-                        val channel = tracks[id] ?: StoreCatalog.first { it.id == id }.releaseChannels().first()
-                        payload("store" to id,"buildId" to build,"track" to channel)
+                        val channels = StoreCatalog.first { it.id == id }.releaseChannels()
+                        val channel = tracks[id]?.takeIf { it in channels } ?: channels.first()
+                        buildJsonObject {
+                            put("store",id); put("buildId",build); put("track",channel)
+                            if (id == "GOOGLE_PLAY" && channel == "closed") put("closedTrack",closed.trim())
+                        }
                     }))
                 }
                 val saved = if (previous == null) request(data.releases+"/projects/"+project.string("id")+"/releases","POST",body)

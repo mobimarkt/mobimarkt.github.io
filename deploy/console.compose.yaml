@@ -9,7 +9,7 @@ services:
     environment:
       MOBIMARKT_DEMO: "0"
       MOBIMARKT_ORIGIN: ${MOBIMARKT_ORIGIN:?Set the HTTPS console origin}
-      MOBIMARKT_PAGES_ORIGIN: ${MOBIMARKT_PAGES_ORIGIN-https://mobimarkt.github.io}
+      MOBIMARKT_PAGES_ORIGIN: ${MOBIMARKT_PAGES_ORIGIN:-}
       DATABASE_URL: ${DATABASE_URL:?Use a dedicated PostgreSQL database}
       OIDC_ISSUER: ${OIDC_ISSUER:?Set the exact issuer URL}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-mobimarkt}
