@@ -67,6 +67,12 @@ internal fun Application.mobimarkt(settings: Settings, service: MobileService, w
     val objects=ObjectStore()
     val worker=ConsoleWorker(pg, settings.demo)
     launch(Dispatchers.IO) {
+        while (isActive) {
+            runCatching { auth.expireAttempts() }.onFailure { applicationLog(it) }
+            delay(60_000)
+        }
+    }
+    launch(Dispatchers.IO) {
         while(isActive) {
             runCatching { worker.cycle() }.onFailure { applicationLog(it) }
             delay(1100)

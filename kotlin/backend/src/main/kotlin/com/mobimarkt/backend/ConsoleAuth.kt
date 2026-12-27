@@ -70,6 +70,9 @@ private data class Attempt(val nonce:String, val verifier:String, val destinatio
                            val started:Instant, val registration:Boolean, val profile: JsonObject?)
 
 internal class LoginNotice(code: String, message: String, val mobile: Boolean) : Problem(403, code, message)
+internal sealed interface LoginResult
+internal class VerifyRegistration(val state: String, val url: String) : LoginResult
+internal class SignedIn(val token: String, val destination: String) : LoginResult
 
 internal class ConsoleAuth(
     private val pg: Pg, private val settings: Settings,
@@ -106,10 +109,10 @@ internal class ConsoleAuth(
               email: String = "", type: String = "", fullName: String = "", company: String = ""): Pair<String, String> {
         demand(enabled, 503, "LOGIN_DISABLED", "Console sign-in is not configured.")
         demand(origin == loginOrigin || origin == settings.origin, 403, "ORIGIN_DENIED", "Open the console sign-in page.")
-        demand(action in setOf("login", "register"), 400, "LOGIN_ACTION", "Choose sign in or registration.")
+        demand(action in setOf("login", "register", "resume"), 400, "LOGIN_ACTION", "Choose sign in or registration.")
         demand(email.length <= 254 && Regex("""[^\s@]+@[^\s@]+\.[^\s@]+""").matches(email)
             && email.none(Char::isISOControl), 422, "EMAIL", "Check your email address.")
-        val profile = if (action == "register") {
+        val profile = if (action != "login") {
             fun valid(value: String) = value.isNotBlank() && value.length <= 100 && value.none(Char::isISOControl)
             demand(email.isNotEmpty() && valid(fullName) && (type == "individual" && company.isEmpty() ||
                 type == "company" && valid(company)), 422, "PROFILE", "Check your name and account type.")
@@ -121,6 +124,10 @@ internal class ConsoleAuth(
             }
         } else buildJsonObject { put("emailHash", digest(email.lowercase())) }
         pg.transaction { it.limits("console-start:$peer", 30, 60) }
+        return startAttempt(destination, action == "register", email, profile)
+    }
+
+    private fun startAttempt(destination: String, create: Boolean, email: String, profile: JsonObject): Pair<String,String> {
         val info = discovery()
         val state = opaque()
         val verifier = opaque()
@@ -128,23 +135,41 @@ internal class ConsoleAuth(
         val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
         pg.transaction { db ->
             db.execute("DELETE FROM oidc_attempts WHERE expires<now()")
-            db.execute("DELETE FROM pending_profiles WHERE expires<now()")
             db.execute("""INSERT INTO oidc_attempts(state_hash,nonce,verifier,destination,expires,registration,registration_profile)
                 VALUES (?,?,?,?,now()+interval '10 minutes',?,?::jsonb)""", digest(state), nonce, verifier,
-                if (destination == "/mobile/connect") destination else "/workspace", action == "register", profile.toString())
+                if (destination == "/mobile/connect") destination else "/workspace", create, profile.toString())
         }
         val query = form(mapOf("response_type" to "code", "client_id" to client, "scope" to "openid profile email",
-            "prompt" to (if (action == "register") "create" else "login"), "max_age" to "0",
+            "prompt" to (if (create) "create" else "login"), "max_age" to "0",
             "redirect_uri" to settings.origin + "/auth/callback", "code_challenge_method" to "S256", "code_challenge" to challenge,
             "state" to state, "nonce" to nonce) + if (email.isBlank()) emptyMap() else mapOf("login_hint" to email))
         val authorization = info.text("authorization_endpoint")
         return state to (authorization + if ('?' in authorization) "&$query" else "?$query")
     }
 
-    fun callback(state: String?, stateCookie: String?, code: String?): Pair<String, String> {
-        demand(!state.isNullOrBlank() && state.length <= 100 && state == stateCookie && !code.isNullOrBlank() && code.length <= 5000,
+    fun cancel(cookie: String?) {
+        if (cookie != null && browserTokenPattern.matches(cookie))
+            pg.transaction { it.execute("DELETE FROM oidc_attempts WHERE state_hash=?",digest(cookie)) }
+    }
+
+    fun pending(cookie: String?): Boolean {
+        if (cookie == null || !browserTokenPattern.matches(cookie)) return false
+        return pg.transaction { db ->
+            db.query("""SELECT 1 FROM oidc_attempts WHERE state_hash=? AND expires>now()
+                AND registration_profile->>'type' IS NOT NULL""", digest(cookie)) { true }.isNotEmpty()
+        }
+    }
+
+    fun expireAttempts() {
+        pg.transaction { db ->
+            db.execute("DELETE FROM oidc_attempts WHERE expires<=now()")
+            db.execute("DELETE FROM pending_profiles WHERE expires<=now()")
+        }
+    }
+
+    fun callback(state: String?, stateCookie: String?, code: String?): LoginResult {
+        demand(!state.isNullOrBlank() && state.length <= 100 && state == stateCookie,
             400, "LOGIN_STATE", "Start sign-in again.")
-        val settingsDoc = discovery()
         val attempt = pg.transaction { db ->
             db.query("""DELETE FROM oidc_attempts WHERE state_hash=? AND expires>now()
                 RETURNING nonce,verifier,destination,started_at,registration,registration_profile""", digest(state!!)) {
@@ -152,7 +177,11 @@ internal class ConsoleAuth(
                     it.instant("started_at"), it.getBoolean("registration"), it.getString("registration_profile")?.let { raw -> codec.parseToJsonElement(raw).jsonObject })
             }.firstOrNull()
         } ?: throw Problem(400,"LOGIN_EXPIRED","Start sign-in again.")
-        val values=mapOf("grant_type" to "authorization_code","code" to code!!,"client_id" to client,"redirect_uri" to settings.origin+"/auth/callback",
+        val mobile = attempt.destination == "/mobile/connect"
+        if (code.isNullOrBlank() || code.length > 5000)
+            throw LoginNotice("CANCELED", "The verification was canceled.", mobile)
+        val settingsDoc = discovery()
+        val values=mapOf("grant_type" to "authorization_code","code" to code,"client_id" to client,"redirect_uri" to settings.origin+"/auth/callback",
             "code_verifier" to attempt.verifier)
         val body=values+("client_secret" to secret)
         val (status,json)=send(HttpRequest.newBuilder(URI(settingsDoc.text("token_endpoint"))).timeout(Duration.ofSeconds(18))
@@ -174,42 +203,40 @@ internal class ConsoleAuth(
             claims.notBeforeTime?.toInstant()?.isAfter(at.plusSeconds(30))!=true,
             401,"TOKEN_CLAIMS","The identity token claims were invalid.")
         val email=claims.getStringClaim("email").orEmpty()
-        val mobile = attempt.destination == "/mobile/connect"
         if (claims.getClaim("email_verified") != true || email.isBlank() || email.length > 320)
             throw LoginNotice("EMAIL_REQUIRED", "Verify your email before signing in.", mobile)
-        if (attempt.profile?.text("emailHash") != digest(email.lowercase()))
+        val profile = attempt.profile
+        if (profile == null || profile.text("emailHash") != digest(email.lowercase()))
             throw LoginNotice("PROFILE_MISMATCH", "Use the same verified email address.", mobile)
         val subject = claims.issuer+"|"+claims.subject
+        if (profile.value("subjectHash")?.let { it != digest(subject) } == true)
+            throw LoginNotice("PROFILE_MISMATCH", "Complete setup with the same identity.", mobile)
         if (attempt.registration) {
-            pg.transaction { db ->
-                db.execute("""INSERT INTO pending_profiles(subject,profile,expires)
-                    SELECT ?,?::jsonb,now()+interval '1 day' WHERE NOT EXISTS
-                    (SELECT 1 FROM console_accounts WHERE subject=?)
-                    ON CONFLICT(subject) DO UPDATE SET profile=EXCLUDED.profile,expires=EXCLUDED.expires""",
-                    subject, attempt.profile.toString(), subject)
-            }
+            // Enrollment itself is never authentication. Rotate state, nonce and PKCE and ask
+            // for both factors, bound to this browser and this exact verified identity.
+            val (next, url) = startAttempt(attempt.destination, false, email,
+                profile.with("subjectHash" to JsonPrimitive(digest(subject))))
+            return VerifyRegistration(next, url)
         }
         // Registration and factor setup are not proof of an interactive two-factor login.
         val methods = (claims.getClaim("amr") as? List<*>)?.filterIsInstance<String>().orEmpty()
         val authenticated = claims.getDateClaim("auth_time")?.toInstant()
-        if (attempt.registration || "pwd" !in methods || "otp" !in methods || authenticated == null ||
+        if ("pwd" !in methods || "otp" !in methods || authenticated == null ||
             authenticated.isBefore(attempt.started.minusSeconds(5)) || authenticated.isAfter(at.plusSeconds(30)))
-            throw LoginNotice(if (attempt.registration) "REGISTERED" else "MFA_REQUIRED",
+            throw LoginNotice(if ("type" in profile) "SETUP_INCOMPLETE" else "MFA_REQUIRED",
                 "Sign in again with your password and authenticator code.", mobile)
         val name = claims.getStringClaim("name").orEmpty().ifBlank { email }.take(100)
         val sessionId = opaque()
         val slug = pg.transaction { db ->
             db.execute("DELETE FROM sessions WHERE expires<=now()")
-            val profile = db.query("DELETE FROM pending_profiles WHERE subject=? AND expires>now() RETURNING profile", subject) {
-                it.json("profile")
-            }.singleOrNull()?.takeIf { it.text("emailHash") == digest(email.lowercase()) }?.with("emailHash" to null)
-            val home = db.personalWorkspace(subject, name, profile)
+            val registration = profile.takeIf { "type" in it }?.with("emailHash" to null, "subjectHash" to null)
+            val home = db.personalWorkspace(subject, name, registration, mobile)
             db.execute("""INSERT INTO sessions(token_hash,subject,name,email,demo,expires,mfa_at)
                 VALUES (?,?,?,?,false,now()+interval '12 hours',?)""",
                 digest(sessionId), subject, name, email, java.sql.Timestamp.from(authenticated))
             home
         }
-        return sessionId to if (attempt.destination == "/mobile/connect") attempt.destination else "/w/$slug/projects"
+        return SignedIn(sessionId, if (mobile) attempt.destination else "/w/$slug/projects")
     }
 
     fun logout(value:String?) {

@@ -51,6 +51,11 @@ jobs:
       - run: |
           export MOBIMARKT_BROWSER_EXECUTABLE="$(command -v google-chrome)"
           kotlin/gradlew -p kotlin -PserverOnly :backend:test :tools:test --no-daemon
+      - name: Report whether the public site can offer accounts
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private && env.MOBIMARKT_CONSOLE_ORIGIN == ''
+        run: |
+          echo "::warning::MOBIMARKT_CONSOLE_ORIGIN is unset. This Pages release has no login or registration links."
+          echo "Account access is offline. Deploy the HTTPS console, configure MOBIMARKT_CONSOLE_ORIGIN and run this workflow again." >> "$GITHUB_STEP_SUMMARY"
       - name: Check the account console before enabling sign-in on Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private && env.MOBIMARKT_CONSOLE_ORIGIN != ''
         run: |
@@ -63,6 +68,23 @@ jobs:
           fetch api/console/session | jq -e --arg origin "$console" '
             .demoAvailable == false and .oidcAvailable == true and .loginOrigin == $origin
             and .workspaces == [] and (has("email") | not)' >/dev/null
+          for screen in sign-in register; do
+            fetch "$screen" | grep -F 'mobimarkt.js' >/dev/null
+          done
+          # Exercise discovery and the real registration entry point. Do not follow the
+          # identity redirect, send mail, or create users. Remove the single-use attempt.
+          umask 077
+          jar="$RUNNER_TEMP/console-probe.cookies"
+          trap 'rm -f "$jar"' EXIT
+          probe() {
+            curl --proto '=https' --fail --silent --show-error --max-time 20 --max-filesize 32768 \
+              -H "Origin: $console" "$@"
+          }
+          probe -c "$jar" -d 'action=register&accountType=individual&fullName=Registration+Probe&email=probe%40example.invalid' \
+            "$console/auth/start" | grep -F 'code_challenge_method=S256' >/dev/null
+          grep -F 'mobimarkt_oidc' "$jar" >/dev/null
+          test "$(probe -b "$jar" -X POST -o /dev/null -w '%{http_code}' "$console/auth/cancel")" = 303
+          echo "Verified both console entry pages, identity discovery and registration cancellation." >> "$GITHUB_STEP_SUMMARY"
       - name: Package the tested static site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

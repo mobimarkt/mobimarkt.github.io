@@ -26,4 +26,5 @@ tasks.test {
     mustRunAfter(":web:pagesDistribution", ":web:jsBrowserDistribution")
     inputs.files(fileTree("../web/build/pages"))
     inputs.files(fileTree("../web/build/dist/js/productionExecutable"))
+    inputs.file("../../deploy/identity/mobimarkt-realm.json")
 }

@@ -147,7 +147,7 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
     }
 }
 
-internal fun Connection.personalWorkspace(subject: String, actor: String, profile: JsonObject? = null): String {
+internal fun Connection.personalWorkspace(subject: String, actor: String, profile: JsonObject?, mobile: Boolean): String {
     // Serialize parallel callbacks for one issuer/subject. Email is never an account key.
     query("SELECT pg_advisory_xact_lock(hashtextextended(?, 1))", subject) { true }
     val existing = query("""UPDATE console_accounts AS account SET last_sign_in=now()
@@ -155,8 +155,9 @@ internal fun Connection.personalWorkspace(subject: String, actor: String, profil
         it.getString("slug")
     }.singleOrNull()
     if (existing != null) return existing
-    val workspace = seed(this, subject, actor, false, profile?.text("company").orEmpty().ifBlank { "Personal workspace" })
-    execute("INSERT INTO console_accounts(subject,home,profile) VALUES (?,?,?::jsonb)", subject, checkedUuid(workspace.text("id")), profile?.toString())
+    if (profile == null) throw LoginNotice("SETUP_INCOMPLETE", "Complete account setup first.", mobile)
+    val workspace = seed(this, subject, actor, false, profile.text("company").ifBlank { "Personal workspace" })
+    execute("INSERT INTO console_accounts(subject,home,profile) VALUES (?,?,?::jsonb)", subject, checkedUuid(workspace.text("id")), profile.toString())
     return workspace.text("slug")
 }
 

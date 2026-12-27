@@ -21,6 +21,7 @@ internal fun AccountEntry(session: JsonObject?, pages: Boolean, create: Boolean)
     val console = if (pages) base?.getAttribute("data-console").orEmpty() else window.location.origin
     val mobile = params.get("continue") == "mobile"
     var register by remember { mutableStateOf(create) }
+    var resume by remember { mutableStateOf(create && params.get("resume") == "1") }
     var company by remember { mutableStateOf(false) }
     val ready = session?.flag("oidcAvailable") == true
     val signup = local("Create account", "Hesap oluştur")
@@ -54,12 +55,15 @@ internal fun AccountEntry(session: JsonObject?, pages: Boolean, create: Boolean)
             Div({ classes("entry-tabs") }) {
                 listOf(false to login, true to signup).forEach { (mode, caption) ->
                     Button({ classes("account-toggle"); attr("aria-pressed", (mode == register).toString())
-                        onClick { register = mode } }) { Text(caption) }
+                        onClick { register = mode; resume = false } }) { Text(caption) }
                 }
             }
             when (params.get("notice")) {
-                "registered" -> Message(local("Email verified. Sign in to finish authenticator setup.",
-                    "E-posta doğrulandı. Doğrulayıcı kurulumunu tamamlamak için giriş yapın."))
+                "incomplete" -> Message(local("Account setup is incomplete. Confirm your details and verify both factors.",
+                    "Hesap kurulumu tamamlanmadı. Bilgilerinizi girip iki faktörü de doğrulayın."), true)
+                "expired" -> Message(local("Verification expired. Start again.", "Doğrulama süresi doldu. Yeniden başlayın."), true)
+                "canceled" -> Message(local("Verification canceled. No new account was created.",
+                    "Doğrulama iptal edildi. Yeni hesap oluşturulmadı."))
                 "mfa" -> Message(local("Sign in with your password and a fresh code.",
                     "Parolanız ve yeni bir doğrulama koduyla giriş yapın."), true)
                 "email" -> Message(local("Verify your email first.", "Önce e-postanızı doğrulayın."), true)
@@ -69,7 +73,17 @@ internal fun AccountEntry(session: JsonObject?, pages: Boolean, create: Boolean)
                 "unavailable" -> Message(local("The sign-in service is unavailable. Try again later.", "Giriş hizmetine ulaşılamıyor. Daha sonra tekrar deneyin."), true)
                 "retry" -> Message(local("Please start again.", "Lütfen yeniden başlayın."), true)
             }
-            val action = if (register) "register" else "login"
+            if (session.flag("enrollmentPending")) {
+                Message(local("Setup is still pending. No account has been created.",
+                    "Kurulum henüz tamamlanmadı. Hesap oluşturulmadı."))
+                Form(attrs = { attr("method","post"); attr("action","/auth/cancel") }) {
+                    Button({ type(ButtonType.Submit); classes("account-toggle") }) {
+                        Text(local("Cancel account setup", "Hesap kurulumunu iptal et"))
+                    }
+                }
+            }
+            val action = when { resume -> "resume"; register -> "register"; else -> "login" }
+            val resumeTitle = local("Finish account setup", "Hesap kurulumunu tamamla")
             Form(attrs = {
                 classes("account-form")
                 attr("method","post")
@@ -94,15 +108,20 @@ internal fun AccountEntry(session: JsonObject?, pages: Boolean, create: Boolean)
                     Icon("lock")
                     Div {
                         Span({ classes("pd-strong") }) { Text(local("Two-factor authentication required","İki faktörlü doğrulama zorunlu")) }
-                        Small { Text(if (register) local("Verify your email and set a password. Pair an authenticator when you first sign in.",
-                            "E-postanızı doğrulayın ve parola oluşturun. İlk girişte doğrulayıcı uygulamanızı bağlayın.")
+                        Small { Text(if (register) local("Verify your email, set a password and connect an authenticator. Your account is created only after you sign in with your password and a fresh code.",
+                            "E-postanızı doğrulayın, parola oluşturun ve doğrulayıcı uygulamanızı bağlayın. Hesabınız ancak parola ve güncel kodla giriş yaptığınızda oluşturulur.")
                             else local("Enter your password and authenticator code on the secure sign-in page.",
                             "Sonraki güvenli ekranda parolanızı ve doğrulayıcı uygulamanızdaki kodu girin.")) }
                     }
                 }
                 Button({ type(ButtonType.Submit); classes("account-submit"); if (!ready) disabled() }) {
-                    Text(if (register) signup else login); Icon("arrow")
+                    Text(when { resume -> resumeTitle; register -> signup; else -> login }); Icon("arrow")
                 }
+            }
+            if (ready && register) Button({ type(ButtonType.Button); classes("account-toggle")
+                onClick { resume = !resume } }) {
+                Text(if (resume) local("Start a new registration","Yeni kayıt başlat")
+                    else local("Continue an unfinished registration","Yarım kalan kayda devam et"))
             }
             if (!ready) Small({ classes("unavailable") }) {
                 Text(local("Account access is not configured on this site yet.", "Bu sitede hesap erişimi henüz yapılandırılmadı."))
