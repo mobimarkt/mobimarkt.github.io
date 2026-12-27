@@ -70,7 +70,7 @@ class ConsoleAccountsTest {
     }
 
     private fun attempt(auth:ConsoleAuth, action:String="login", next:String="/workspace"):String {
-        val (state,url) = auth.begin(options.pages,next,action,"127.0.0.1")
+        val (state,url) = auth.begin(options.pages,next,action,"127.0.0.1", "test@example.org", "individual", "Test User")
         val query = parseQueryString(URI(url).rawQuery)
         assertEquals(if (action == "register") "create" else "login",query["prompt"])
         assertEquals("0",query["max_age"])
@@ -115,9 +115,9 @@ class ConsoleAccountsTest {
     @Test fun loginAndRegistrationShareAPerPeerLimit() = database { pg,_,auth ->
         repeat(30) { auth.begin(options.pages,"/workspace","login","192.0.2.1") }
         assertEquals(429, assertFailsWith<Problem> {
-            auth.begin(options.pages,"/workspace","register","192.0.2.1")
+            auth.begin(options.pages,"/workspace","register","192.0.2.1","test@example.org","individual","Test")
         }.status)
-        auth.begin(options.pages,"/workspace","register","192.0.2.2")
+        auth.begin(options.pages,"/workspace","register","192.0.2.2","test@example.org","individual","Test")
         assertEquals(31, pg.transaction { it.query("SELECT state_hash FROM oidc_attempts"){1}.size })
     }
 
@@ -143,6 +143,27 @@ class ConsoleAccountsTest {
         reject("TOKEN_CLAIMS",state)
         assertTrue(pg.transaction { it.query("SELECT * FROM sessions"){1}.isEmpty() })
         assertTrue(pg.transaction { it.query("SELECT * FROM console_accounts"){1}.isEmpty() })
+    }
+
+    @Test fun companyIsBoundToVerifiedSubjectAndRequiresFreshMfa() = database { pg,settings,auth ->
+        fun register(company: String) = auth.begin(options.pages,"/workspace","register","127.0.0.1",
+            "test@example.org","company","Ada Test",company)
+        assertEquals("PROFILE", assertFailsWith<Problem>{register("")}.code)
+        val (state, url) = register("Example Studio")
+        val params = parseQueryString(URI(url).rawQuery)
+        nonce = params["nonce"]!!
+        assertEquals("test@example.org", params["login_hint"])
+        assertEquals("REGISTERED",assertFailsWith<Problem>{auth.callback(state,state,"code")}.code)
+        val data = ConsoleData(pg, settings, auth)
+        fun profile(who:String):String {
+            subject = who
+            val login = attempt(auth)
+            val session = data.session(auth.callback(login,login,"code").first,null)
+            return session.obj("profile").text("company")
+        }
+        assertEquals("",profile("other"))
+        assertEquals("Example Studio",profile("one"))
+        assertEquals("Example Studio",profile("one"))
     }
 
     @Test fun personalListingsPersistWithoutCrossAccountAccessEvenWithEqualEmails() = database { pg,settings,auth ->

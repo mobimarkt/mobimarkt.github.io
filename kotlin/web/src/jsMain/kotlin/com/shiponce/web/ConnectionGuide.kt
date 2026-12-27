@@ -49,7 +49,7 @@ internal fun ConnectionGuide(store: StoreInfo) {
 @Composable
 internal fun AccountNotice() {
     P { Text(local(
-        "Account labels are for reference only. No store sync is active. Keep passwords, codes and private keys out of these fields.",
-        "Hesap etiketleri yalnızca kayıt amaçlıdır. Mağaza eşitlemesi etkin değil. Bu alanlara parola, doğrulama kodu veya gizli anahtar girmeyin."
+        "An account label does not grant access. Never paste passwords, verification codes or private keys here.",
+        "Hesap etiketi erişim yetkisi vermez. Bu alanlara parola, doğrulama kodu veya gizli anahtar girmeyin."
     )) }
 }

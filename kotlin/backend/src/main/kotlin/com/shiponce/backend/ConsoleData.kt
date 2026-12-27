@@ -19,6 +19,8 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
                 put("demo",session.demo)
                 if (!session.demo) {
                     put("email", session.email)
+                    db.query("SELECT profile FROM console_accounts WHERE subject=? AND profile IS NOT NULL",
+                        session.subject) { it.json("profile") }.firstOrNull()?.let { put("profile", it) }
                     put("home", db.query("""SELECT slug FROM console_accounts a JOIN workspaces w ON w.id=a.home
                         WHERE a.subject=?""", session.subject) { it.getString("slug") }.firstOrNull().orEmpty())
                 }
@@ -35,7 +37,10 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
             db.query("SELECT data FROM audit_events WHERE org_id=? ORDER BY sequence DESC LIMIT 80",checkedUuid(workspace.text("id"))){it.json()}
             else emptyList()
         val clients=if(member.role in setOf("OWNER","ADMIN"))workspace.arr("apiClients").map{it.with("hash" to null,"by" to null)} else emptyList()
-        workspace.with("currentRole" to JsonPrimitive(member.role),"apiClients" to JsonArray(clients),"invites" to JsonArray(emptyList()),
+        val reader = StoreReader()
+        val apiStores = if (member.demo || member.role !in setOf("OWNER","ADMIN")) emptyList() else
+            workspace.arr("connections").map { it.text("store") }.filter { reader.configured(checkedUuid(workspace.text("id")),it) }
+        workspace.with("inventoryReaders" to JsonArray(apiStores.map(::JsonPrimitive)), "currentRole" to JsonPrimitive(member.role),"apiClients" to JsonArray(clients),"invites" to JsonArray(emptyList()),
             "members" to JsonArray(workspace.arr("members").map{it.with("subject" to null)}),"audit" to JsonArray(audit))
     }
 
@@ -93,7 +98,10 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
         val record=buildJsonObject{
             put("store",store);put("label",label.trim());put("region","Account-specific");put("state",if(actor.demo)"DEMO" else "MANUAL");put("updatedAt",now())
         }
-        db.saveWorkspace(workspace.with("connections" to JsonArray(workspace.arr("connections").filter{it.text("store")!=store}+record)))
+        val prior = workspace.arr("connections").find { it.text("store") == store }
+        val inventory = workspace.obj("inventory")
+        db.saveWorkspace(workspace.with("connections" to JsonArray(workspace.arr("connections").filter{it.text("store")!=store}+record),
+            "inventory" to if (prior?.text("label") == label.trim()) inventory else inventory.with(store to null)))
         db.audit(workspace,actor.name,"connection.recorded",capability.id)
         record
     }
@@ -153,7 +161,7 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
     }
 }
 
-internal fun Connection.personalWorkspace(subject: String, actor: String): String {
+internal fun Connection.personalWorkspace(subject: String, actor: String, profile: JsonObject? = null): String {
     // Serialize parallel callbacks for one issuer/subject. Email is never an account key.
     query("SELECT pg_advisory_xact_lock(hashtextextended(?, 1))", subject) { true }
     val existing = query("""UPDATE console_accounts AS account SET last_sign_in=now()
@@ -161,8 +169,8 @@ internal fun Connection.personalWorkspace(subject: String, actor: String): Strin
         it.getString("slug")
     }.singleOrNull()
     if (existing != null) return existing
-    val workspace = seed(this, subject, actor, false, "Personal workspace", false)
-    execute("INSERT INTO console_accounts(subject,home) VALUES (?,?)", subject, checkedUuid(workspace.text("id")))
+    val workspace = seed(this, subject, actor, false, profile?.text("company").orEmpty().ifBlank { "Personal workspace" }, false)
+    execute("INSERT INTO console_accounts(subject,home,profile) VALUES (?,?,?::jsonb)", subject, checkedUuid(workspace.text("id")), profile?.toString())
     return workspace.text("slug")
 }
 

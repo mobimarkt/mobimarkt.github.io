@@ -32,7 +32,8 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
             val fields = parseQueryString(call.receiveChannel().limited(8192).toString(Charsets.UTF_8))
             val (state,url) = withContext(Dispatchers.IO) {
                 data.auth.begin(call.request.headers[HttpHeaders.Origin], fields["continue"].orEmpty(),
-                    fields["action"].orEmpty(), call.request.local.remoteAddress)
+                    fields["action"].orEmpty(), call.request.local.remoteAddress, fields["email"].orEmpty().trim(),
+                    fields["accountType"].orEmpty(), fields["fullName"].orEmpty(), fields["company"].orEmpty())
             }
             call.sessionCookie(state,600,"shiponce_oidc")
             // End the cross-origin form navigation here. Only this document navigates to the trusted issuer.
@@ -102,6 +103,34 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
                 call.safe{
                     call.checkBrowserOrigin(settings);val body=call.strictBody<AccountConnection>()
                     call.respond(withContext(Dispatchers.IO){data.connection(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),body.store,body.label)})
+                }
+            }
+            post("/inventory/project") {
+                call.safe {
+                    call.checkBrowserOrigin(settings)
+                    val input = call.strictBody<InventorySelection>()
+                    call.respond(withContext(Dispatchers.IO) {
+                        data.inventoryProject(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),input)
+                    })
+                }
+            }
+            post("/inventory/{store}/refresh") {
+                call.safe {
+                    call.checkBrowserOrigin(settings)
+                    call.respond(withContext(Dispatchers.IO) {
+                        data.importInventory(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),
+                            call.parameters["store"].orEmpty(),null)
+                    })
+                }
+            }
+            put("/inventory/{store}") {
+                call.safe {
+                    call.checkBrowserOrigin(settings)
+                    val input = call.strictBody<StoreImport>()
+                    call.respond(withContext(Dispatchers.IO) {
+                        data.importInventory(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),
+                            call.parameters["store"].orEmpty(),input)
+                    })
                 }
             }
             get("/ai"){

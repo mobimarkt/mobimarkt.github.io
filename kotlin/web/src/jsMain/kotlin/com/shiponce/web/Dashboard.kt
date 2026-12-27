@@ -88,6 +88,10 @@ internal fun Dashboard(board: Planner, pages: Boolean, language: ((String) -> Un
             }
         }
         when (board.popup) {
+            "fees" -> PanelDialog(board, t("App stores")) { StoreDirectory() }
+            "package" -> PanelDialog(board, t("App stores")) {
+                FormatPreview(board.app.destinations) { board.addDestination(it) }
+            }
             "console" -> PanelDialog(board, "ShipOnce Console") {
                 AccountEntry(null, pages, requestedAccount() == "register")
             }
@@ -150,6 +154,7 @@ private fun Sidebar(board: Planner, flow: StoreWorkflow, pages: Boolean) {
             Icon("down")
         }
         Nav {
+            A(href = "./#apps") { Icon("store"); Text(local("All apps","Tüm uygulamalar")) }
             MenuItem(board, "dashboard", "grid", t("Dashboard"))
             MenuItem(board, "overview", "layers", t("Publishing overview"))
             H3 { Text(t("App setup")) }
@@ -185,6 +190,16 @@ private fun Stores(board: Planner, flow: StoreWorkflow) {
             StoreRows(board)
             Button({ classes("pd-all"); onClick { board.navigate("overview") } }) {
                 Text(t("Publishing overview")); Icon("arrow")
+            }
+        }
+        Section({ classes("pd-card", "pd-links") }) {
+            H2 { Text(local("Account fees", "Hesap ücretleri")) }
+            FeeTag(board.store)
+            Button({ onClick { board.open("fees") } }) {
+                Text(local("Compare stores", "Mağazaları karşılaştır")); Icon("right")
+            }
+            if (board.projectUrl == null) Button({ onClick { board.open("package") } }) {
+                Text(local("Find stores for a package","Paket için mağaza bul")); Icon("right")
             }
         }
         Section({ classes("pd-card", "pd-links") }) {
@@ -336,6 +351,9 @@ private fun Tracks(board: Planner, flow: StoreWorkflow, single: Stage?) {
                 }
                 if (locked) Button({ classes("pd-link"); onClick { board.navigate("dashboard") } }) {
                     Text(t("App setup")); Icon("arrow")
+                }
+                if (board.projectUrl == null && stage.id != "early" && board.release.answers[board.store.id]?.get(stage.id + ".build") == null) {
+                    P { Text(local("No build recorded in this plan yet.", "Bu planda henüz paket kaydı yok.")) }
                 }
                 Steps(board, stage, setup = false, locked)
             }

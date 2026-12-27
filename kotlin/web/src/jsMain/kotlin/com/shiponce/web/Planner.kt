@@ -16,7 +16,8 @@ internal data class PlannerApp(
     val android: String = "",
     val ios: String = "",
     val demo: Boolean = false,
-    val plan: PublishingPlan = PublishingPlan()
+    val plan: PublishingPlan = PublishingPlan(),
+    val destinations: Set<String> = emptySet()
 )
 
 @Serializable
@@ -59,7 +60,7 @@ internal class Planner(
     val save: suspend (PlannerApp) -> PlannerApp
 ) {
     var app by mutableStateOf(initial)
-    var store by mutableStateOf(StoreCatalog.first())
+    var store by mutableStateOf(StoreCatalog.firstOrNull { it.id == window.location.hash.removePrefix("#") } ?: StoreCatalog.first())
     var version by mutableStateOf(initial.plan.releases.first().version)
     var page by mutableStateOf("dashboard")
     var popup by mutableStateOf("")
@@ -130,7 +131,7 @@ internal class Planner(
 }
 
 @Composable
-internal fun LocalDashboard(pages: Boolean, language: (String) -> Unit) {
+internal fun LocalDashboard(pages: Boolean, language: (String) -> Unit, apps: Boolean) {
     val key = "shiponce.plans.v1:" + window.location.pathname
     val scope = rememberCoroutineScope()
     val load = remember { runCatching {
@@ -166,9 +167,7 @@ internal fun LocalDashboard(pages: Boolean, language: (String) -> Unit) {
         }
         planner
     }
-    LaunchedEffect(Unit) {
-        if (pages && requestedAccount().isNotBlank()) board.open("console")
-    }
+
     LaunchedEffect(board, board.page, board.store, board.version) {
         runCatching {
             window.sessionStorage.setItem(key + ":" + board.app.id, board.store.id + "/" + board.page + "/" + board.version)
@@ -176,7 +175,15 @@ internal fun LocalDashboard(pages: Boolean, language: (String) -> Unit) {
     }
     if (load.isFailure) Message(local("Browser storage is unavailable. Changes cannot be saved.",
         "Tarayıcı depolama alanına erişilemiyor. Değişiklikler kaydedilemez."), true)
-    Dashboard(board, pages, language)
+    LaunchedEffect(apps) { if (!apps) board.nav = window.innerWidth > 940 }
+    if (apps) {
+        Div({ classes("pd","pd-full") }) {
+            ConsoleHeader(language)
+            Main({ id("main"); classes("guest-apps") }) {
+                GuestApps(library.apps, board)
+            }
+        }
+    } else Dashboard(board, pages, language)
     when (board.popup) {
         "apps" -> PanelDialog(board, local("Applications", "Uygulamalar")) {
             library.apps.forEach { app ->

@@ -79,7 +79,7 @@ internal fun AppForm(board: Planner) {
             if (!create) Action(t("Add app"), "plus", secondary = true) { board.open("add") }
             Action(t(if (create) "Create" else "Save"), enabled = !board.busy && formatOk && name.isNotBlank()) {
                 val next = (initial ?: PlannerApp(unique(), name)).copy(name = name.trim(), android = android.trim(), ios = ios.trim())
-                board.update(next)
+                board.update(next) { kotlinx.browser.window.location.hash = "planner" }
             }
         }
     }
