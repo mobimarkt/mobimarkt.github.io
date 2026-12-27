@@ -1,6 +1,8 @@
-# ShipOnce uygulama listesi
+> Historical reference for the previous release. Use the repository README for supported Flutter and Dart features and commands.
 
-[GitHub Pages](https://shiponce.github.io/) üzerinde **Paneli keşfet** seçeneği örnek veriler ve tarayıcıdaki planlar için kullanılabilir. Gerçek uygulama kayıtları için [hesap konsolunu](accounts.md) kurun. Bu sayfadaki örneklerde kullanılan adlar ve kimlikler kurgusaldır.
+# Mobimarkt uygulama listesi
+
+[GitHub Pages](https://mobimarkt.github.io/) üzerinde **Paneli keşfet** seçeneği örnek veriler ve tarayıcıdaki planlar için kullanılabilir. Gerçek uygulama kayıtları için [hesap konsolunu](accounts.md) kurun. Bu sayfadaki örneklerde kullanılan adlar ve kimlikler kurgusaldır.
 
 ## Bir mağazadaki uygulamaları içe aktarma
 
@@ -33,7 +35,7 @@
 
 ## Salt okunur mağaza bağlantıları
 
-Yalnızca çalışma alanı sahibi ve yöneticileri listeyi yenileyebilir. Yetkili bir sunucu işlemi kısa süreli erişim değerlerini Ktor sunucusundaki `SHIPONCE_STORE_TOKEN_DIR/<çalışma alanı UUID>/` dizinine yerleştirir ve süresi dolmadan yeniler. UUID için oturum açmış kullanıcının `/api/console/session` yanıtındaki ilgili çalışma alanının `id` alanını kullanın. Dizin Git deposu ve web kökü dışında bulunmalı, yalnızca ilgili süreçler tarafından okunabilmelidir. Docker kullanıyorsanız dizini konsol kapsayıcısına salt okunur bağlayın ve değişkeni kapsayıcı içindeki yola ayarlayın.
+Yalnızca çalışma alanı sahibi ve yöneticileri listeyi yenileyebilir. Yetkili bir sunucu işlemi kısa süreli erişim değerlerini Dart sunucusundaki `MOBIMARKT_STORE_TOKEN_DIR/<çalışma alanı UUID>/` dizinine yerleştirir ve süresi dolmadan yeniler. UUID için oturum açmış kullanıcının `/api/console/session` yanıtındaki ilgili çalışma alanının `id` alanını kullanın. Dizin Git deposu ve web kökü dışında bulunmalı, yalnızca ilgili süreçler tarafından okunabilmelidir. Docker kullanıyorsanız dizini konsol kapsayıcısına salt okunur bağlayın ve değişkeni kapsayıcı içindeki yola ayarlayın.
 
 | Sunucudaki dosya | Yetkili veri kaynağı |
 | --- | --- |

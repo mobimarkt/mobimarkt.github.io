@@ -1,27 +1,12 @@
-# Native Android and iOS
+# Mobimarkt mobile
 
-The application UI runs in Kotlin Multiplatform and Compose Multiplatform. Android calls setContent in ComponentActivity. iOS renders ComposeUIViewController inside SwiftUI. The OS browser is used for first-party device pairing. Mobile endpoints do not accept builds, screenshots or generic uploads.
+Run from `client` after `flutter pub get`.
 
-Mobile viewers can inspect projects and store outcomes. Role-scoped editors can change existing short descriptions, full descriptions and release notes. Release managers can queue targets from an already approved release plan. Approval stays in the web console.
+| Platform | Identifier | Validation |
+| --- | --- | --- |
+| Android | `com.mobimarkt.android` | `flutter build apk --debug` and `flutter build appbundle --release` |
+| iOS | `com.mobimarkt.ios` | `flutter build ios --simulator --debug` and `flutter build ios --release --no-codesign` on macOS |
 
-## Android
+These identifiers create distinct installations from older builds. Register the identifiers and configure store records, signing and provisioning before release. See [signing settings](../README.md). Use the Runner workspace for Xcode signing.
 
-Use JDK 21 and Android SDK Platform 37. Android targets API 36 and requires API 26 or later. Build:
-
-```sh
-kotlin/gradlew -p kotlin :androidApp:assembleDebug :androidApp:bundleRelease
-```
-
-An unsigned AAB is prepared when ShipOnce upload signing is absent. Supply SHIPONCE_ANDROID_UPLOAD_KEYSTORE, SHIPONCE_ANDROID_UPLOAD_ALIAS, SHIPONCE_ANDROID_UPLOAD_STORE_PASSWORD and SHIPONCE_ANDROID_UPLOAD_KEY_PASSWORD through your protected release environment. Keep the package ID com.shiponce.android. Set shiponceBuildNumber to an unused version code and shiponceVersion to the release version.
-
-For the initial authorized Play internal release configure SHIPONCE_PLAY_SERVICE_ACCOUNT_FILE, build the signed AAB, and run the Kotlin `tools play-internal path/to/signed.aab --confirm-internal` command. It targets only the ShipOnce application's internal track and stops if the internal track already contains a release. Verify the resulting version, tester list and accessibility in the official console before reporting availability.
-
-## iOS
-
-Open kotlin/iosApp/ShipOnce.xcodeproj in Xcode 26 or newer. The scheme invokes Gradle to build the shared iOS framework. Use com.shiponce.ios, the authorized Apple team and the App Store provisioning identity. Build the simulator scheme and then archive for an eligible iOS device. Upload the signed build through Xcode Organizer or an authorized official Transporter/altool integration and verify processing in the intended internal TestFlight group.
-
-The platform checks on `main` retain the ARM64 simulator app ZIP and unsigned device archive as GitHub Actions artifacts for seven days. The device archive needs signing and export with the authorized Apple team before distribution.
-
-The public planner lives at [shiponce.github.io](https://shiponce.github.io/). Pairing requires a separate Ktor workspace. Configure the HTTPS server through the Android `shiponceOrigin` Gradle property or `SHIPONCE_API_ORIGIN` environment variable and the iOS `SHIPONCE_API_ORIGIN` build setting. Without a configured server the app prompts for a workspace address. For Android emulator tests, use a debug origin such as `http://10.0.2.2:8180` with an isolated Ktor demo.
-
-ShipOnce needs its own store records and signing configuration. The package and bundle IDs identify distinct applications from any earlier registrations. Verify access before attempting a store upload.
+Pair the app with the HTTPS private console. Sign in on the web and confirm the code in the intended workspace. The public Pages site only hosts the planner.

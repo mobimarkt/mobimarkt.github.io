@@ -2,22 +2,22 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: shiponce
-      POSTGRES_USER: shiponce
-      POSTGRES_PASSWORD: shiponce-local
+      POSTGRES_DB: mobimarkt
+      POSTGRES_USER: mobimarkt
+      POSTGRES_PASSWORD: mobimarkt-local
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U shiponce -d shiponce"]
+      test: ["CMD-SHELL", "pg_isready -U mobimarkt -d mobimarkt"]
       interval: 5s
       timeout: 4s
       retries: 12
     volumes:
       - database:/var/lib/postgresql/data
-  shiponce:
+  mobimarkt:
     build: .
     environment:
-      DATABASE_URL: postgres://shiponce:shiponce-local@postgres:5432/shiponce
-      SHIPONCE_DEMO: "1"
-      SHIPONCE_ORIGIN: http://localhost:8180
+      DATABASE_URL: postgres://mobimarkt:mobimarkt-local@postgres:5432/mobimarkt?sslmode=disable
+      MOBIMARKT_DEMO: "1"
+      MOBIMARKT_ORIGIN: http://localhost:8180
     ports:
       - "127.0.0.1:8180:8180"
     volumes:

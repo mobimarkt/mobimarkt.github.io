@@ -1,5 +1,5 @@
-# Brand assets
+# Mobimarkt identity
 
-ShipOnce uses a folded paper plane with two cyan trails and Bricolage Grotesque for its wordmark. The source vector is [shiponce-mark.svg](../kotlin/web/src/jsMain/resources/brand/shiponce-mark.svg). The font and SIL Open Font License are packaged with the Kotlin/JS web distribution and the Compose mobile resources.
+![Mobimarkt mark](../client/assets/mobimarkt-mark.png)
 
-The web favicon, mark, wordmark and social card live under kotlin/web/src/jsMain/resources. Android ships its own mipmap icon, and Xcode uses a 1024 × 1024 AppIcon asset. The Kotlin web site does not load external font scripts.
+The folded M combines blue, cyan and mint on midnight navy. Keep the square artwork intact and use Bricolage Grotesque for the Mobimarkt name. The [master PNG](../client/assets/mobimarkt-mark.png) supplies the Flutter header, browser favicon, PWA icons, Android launchers and iOS app and launch images.
