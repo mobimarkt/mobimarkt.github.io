@@ -1,0 +1,125 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    AA0000000000000000000001 = {
+      isa = PBXProject;
+      attributes = { LastUpgradeCheck = 2600; };
+      buildConfigurationList = AA0000000000000000000010;
+      compatibilityVersion = "Xcode 14.0";
+      developmentRegion = en;
+      hasScannedForEncodings = 0;
+      knownRegions = (en, Base);
+      mainGroup = AA0000000000000000000002;
+      productRefGroup = AA0000000000000000000004;
+      projectDirPath = "";
+      projectRoot = "";
+      targets = (AA0000000000000000000007);
+    };
+    AA0000000000000000000002 = {
+      isa = PBXGroup;
+      children = (AA0000000000000000000003, AA0000000000000000000004);
+      sourceTree = "<group>";
+    };
+    AA0000000000000000000003 = {
+      isa = PBXGroup;
+      path = Mobimarkt;
+      children = (AA0000000000000000000005, AA0000000000000000000011, AA0000000000000000000012);
+      sourceTree = "<group>";
+    };
+    AA0000000000000000000004 = {
+      isa = PBXGroup;
+      name = Products;
+      children = (AA0000000000000000000006);
+      sourceTree = "<group>";
+    };
+    AA0000000000000000000005 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobimarktApp.swift; sourceTree = "<group>"; };
+    AA0000000000000000000006 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = Mobimarkt.app; sourceTree = BUILT_PRODUCTS_DIR; };
+    AA0000000000000000000007 = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = AA0000000000000000000008;
+      buildPhases = (AA0000000000000000000013, AA0000000000000000000009, AA0000000000000000000014);
+      buildRules = ();
+      dependencies = ();
+      name = Mobimarkt;
+      productName = Mobimarkt;
+      productReference = AA0000000000000000000006;
+      productType = "com.apple.product-type.application";
+    };
+    AA0000000000000000000008 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (AA0000000000000000000022, AA0000000000000000000023);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Release;
+    };
+    AA0000000000000000000009 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000015); runOnlyForDeploymentPostprocessing = 0; };
+    AA0000000000000000000010 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (AA0000000000000000000020, AA0000000000000000000021);
+      defaultConfigurationIsVisible = 0;
+      defaultConfigurationName = Release;
+    };
+    AA0000000000000000000011 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+    AA0000000000000000000012 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+    AA0000000000000000000013 = {
+      isa = PBXShellScriptBuildPhase;
+      alwaysOutOfDate = 1;
+      buildActionMask = 2147483647;
+      files = ();
+      inputPaths = ();
+      name = "Build shared Kotlin framework";
+      outputPaths = ();
+      runOnlyForDeploymentPostprocessing = 0;
+      shellPath = /bin/sh;
+      shellScript = "set -eu\ncd \"$SRCROOT/..\"\n./gradlew :mobile:embedAndSignAppleFrameworkForXcode\n";
+    };
+    AA0000000000000000000014 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000016); runOnlyForDeploymentPostprocessing = 0; };
+    AA0000000000000000000015 = { isa = PBXBuildFile; fileRef = AA0000000000000000000005; };
+    AA0000000000000000000016 = { isa = PBXBuildFile; fileRef = AA0000000000000000000012; };
+    AA0000000000000000000020 = { isa = XCBuildConfiguration; name = Debug; buildSettings = {
+      SDKROOT = iphoneos;
+      "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+    }; };
+    AA0000000000000000000021 = { isa = XCBuildConfiguration; name = Release; buildSettings = {
+      SDKROOT = iphoneos;
+      "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+    }; };
+    AA0000000000000000000022 = { isa = XCBuildConfiguration; name = Debug; buildSettings = {
+      ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+      CODE_SIGN_STYLE = Automatic;
+      CURRENT_PROJECT_VERSION = 1;
+      ENABLE_USER_SCRIPT_SANDBOXING = NO;
+      FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../mobile/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)");
+      GENERATE_INFOPLIST_FILE = NO;
+      INFOPLIST_FILE = Mobimarkt/Info.plist;
+      IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+      MARKETING_VERSION = 0.1.0;
+      MOBIMARKT_API_ORIGIN = "";
+      OTHER_LDFLAGS = ("$(inherited)", "-framework", MobimarktMobile);
+      PRODUCT_BUNDLE_IDENTIFIER = com.mobimarkt.ios;
+      PRODUCT_NAME = Mobimarkt;
+      SWIFT_VERSION = 5.0;
+      TARGETED_DEVICE_FAMILY = "1,2";
+    }; };
+    AA0000000000000000000023 = { isa = XCBuildConfiguration; name = Release; buildSettings = {
+      ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+      CODE_SIGN_STYLE = Automatic;
+      CURRENT_PROJECT_VERSION = 1;
+      ENABLE_USER_SCRIPT_SANDBOXING = NO;
+      FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../mobile/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)");
+      GENERATE_INFOPLIST_FILE = NO;
+      INFOPLIST_FILE = Mobimarkt/Info.plist;
+      IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+      MARKETING_VERSION = 0.1.0;
+      MOBIMARKT_API_ORIGIN = "";
+      OTHER_LDFLAGS = ("$(inherited)", "-framework", MobimarktMobile);
+      PRODUCT_BUNDLE_IDENTIFIER = com.mobimarkt.ios;
+      PRODUCT_NAME = Mobimarkt;
+      SWIFT_VERSION = 5.0;
+      TARGETED_DEVICE_FAMILY = "1,2";
+    }; };
+  };
+  rootObject = AA0000000000000000000001;
+}

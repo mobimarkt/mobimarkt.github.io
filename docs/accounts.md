@@ -1,8 +1,6 @@
-> Historical reference for the previous release. Use the repository README for supported Flutter and Dart features and commands.
-
 # Mobimarkt Console accounts
 
-Mobimarkt has two separate data locations. The public planner holds local drafts in the current browser. The account console runs on an HTTPS Dart host with PostgreSQL. It creates an empty personal workspace after the first successful two-factor login. It never uploads local plans during login. Keep the Pages origin dedicated to trusted projects. All scripts on that origin can access the planner's local data. The console serves private data and session cookies on its own host.
+Mobimarkt has two separate data locations. The public planner holds local drafts in the current browser. The account console runs on an HTTPS Ktor host with PostgreSQL. It creates an empty personal workspace after the first successful two-factor login. It never uploads local plans during login. Keep the Pages origin dedicated to trusted projects. All scripts on that origin can access the planner's local data. The console serves private data and session cookies on its own host.
 
 ## Use an account
 

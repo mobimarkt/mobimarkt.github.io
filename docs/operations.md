@@ -1,13 +1,40 @@
-# Running the Dart service
+# Operations
 
-Follow the [build instructions](../README.md). The service runs on port 8180 by default. The container exposes this port internally, and Compose publishes it on loopback. Use the demo only with an isolated local database.
+## Build and run
 
-The service applies the six existing PostgreSQL migrations in order under an advisory lock. It checks the recorded checksums before proceeding. Back up the database and object directory before any migration. Validate upgrades on a separate copy first.
+```sh
+kotlin/gradlew -p kotlin -PserverOnly :web:jsBrowserDistribution :backend:installDist :tools:installDist
+docker compose up --build
+```
 
-Store private files under `MOBIMARKT_DATA_DIR/objects`, outside the web root. Images are decoded and checked. Archive structure alone cannot authorize a release. Configure MOBIMARKT_BUILD_INSPECTOR for package verification. MOBIMARKT_S3_BUCKET selects remote storage for non-demo workspaces. Verify existing objects and access policies before switching storage. The service reads catalog JSON from MOBIMARKT_CATALOG_DIR or ../client/assets.
+The Compose example binds only localhost and creates a labelled PostgreSQL demo. It is suitable for local tests. Stop it with `docker compose down`. The production image uses a JVM and serves Kotlin/JS files and API from one Ktor process.
 
-For inventory reads, place short-lived tokens outside the web root under MOBIMARKT_STORE_TOKEN_DIR/WORKSPACE_UUID/STORE_ID.token. Stripe uses MOBIMARKT_STRIPE_SECRET_KEY, MOBIMARKT_STRIPE_WEBHOOK_SECRET and MOBIMARKT_STRIPE_PRICES (a JSON mapping such as team.month.TRY to a price ID). Demo billing is disabled. Use test credentials in staging.
+Ktor can terminate HTTPS directly. Set `MOBIMARKT_TLS_KEYSTORE` to a private PKCS#12 file, `MOBIMARKT_TLS_KEYSTORE_PASSWORD` through the runtime secret environment, and `MOBIMARKT_TLS_KEY_ALIAS` to the certificate's key alias. The default alias is `localhost`. Match `MOBIMARKT_ORIGIN` to the HTTPS URL and use `MOBIMARKT_KTOR_HOST=127.0.0.1` for a loopback deployment.
 
-Use `/healthz` for process health and `/readyz` for database and web availability. The compiled probe checks the local ready endpoint. For real accounts disable demo mode, use an HTTPS console origin and configure a dedicated identity provider with a confidential client. Require verified email, RS256, PKCE and fresh password and OTP claims. Register the callback at `/auth/callback`. Keep secrets in server-side configuration. Validate the provider and session lifecycle in staging before use.
+## Upgrading a self-hosted instance to Mobimarkt
 
-The CI workflow runs Flutter and Dart validation. Publishing static files is limited to the Pages repository on main. Store releases are disabled.
+1. Back up PostgreSQL and private media. Stop the previous workers and web service before switching over. Preserve the deployed database, roles and mounted volumes. The Compose defaults provision a new demo.
+2. In an existing database, rename the application's previous migration history table to `mobimarkt_schema_history` before first startup. Keep its rows, versions and checksums intact. Skip this step on a new database.
+3. Map the deployment settings and secrets to the `MOBIMARKT_` names in `.env.example`. Point `MOBIMARKT_DATA_DIR` at the existing private volume or continue using the existing private bucket. For previously encrypted AI credentials, set `MOBIMARKT_AI_CONTEXT_PURPOSE` to the exact purpose used when they were encrypted. Keep the same KMS key and identity bindings.
+4. Set `MOBIMARKT_ORIGIN` to the Ktor service address, update OIDC redirects and sign in again. The static planner at `https://mobimarkt.github.io/` has separate browser storage. Local drafts do not transfer across origins.
+
+## Production prerequisites
+
+1. Set MOBIMARKT_DEMO=0 and serve HTTPS with the exact MOBIMARKT_ORIGIN value. Register the requested domain with DNS and route it to the authorized hosting environment. Provide a separate PostgreSQL instance, backups and protected egress.
+2. Follow the [console account guide](accounts.md) to configure a trusted OIDC issuer with password and OTP proof. The service validates discovery, PKCE, nonce, audience, signed authentication methods, authentication time, verified email and the RS256 ID token signature. Configure an upstream country header only when the gateway overwrites untrusted values.
+3. Set a private S3 bucket or durable private filesystem volume. Configure a trusted sandboxed signature/identifier inspector. Unknown signatures remain in structure-only state and cannot pass live release preflight.
+4. Grant the service identity the specific KMS operations for MOBIMARKT_AI_KMS_KEY_ID. Users enter their keys in the AI settings themselves. The provider charges usage on the user's account.
+5. Enable Stripe in test mode first. Create the corresponding recurring Prices and map `solo.month.USD`, `solo.year.USD`, and other enabled SKU strings to actual IDs. Register `/api/webhooks/stripe` for checkout and subscription updates. Checkout refuses a mismatch between displayed currency, amount or interval and the configured Price. Configure tax and commercial policy in the merchant account before live activation.
+6. Certify each target connector against an eligible account and its test app. Do not treat simulated results as live provider status.
+
+## Validation
+
+Run `kotlin/gradlew -p kotlin :backend:test :web:jsBrowserDistribution :androidApp:assembleDebug`. Set `MOBIMARKT_TEST_DATABASE_URL` to a disposable PostgreSQL database for startup and authorization integration tests. The test role needs permission to create schemas. For the browser and mobile workflows, start the compiled backend in an isolated demo environment and set `MOBIMARKT_TEST_ORIGIN` and `MOBIMARKT_BROWSER_EXECUTABLE` before running `:backend:test` again. Set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` if you already have the selected browser.
+
+Use `/healthz` to check that the Ktor process is responding. Use `/readyz` before routing traffic. It returns HTTP 503 when PostgreSQL or the web distribution is unavailable. Provider and account checks are part of environment validation.
+
+Startup applies pending SQL migrations within a PostgreSQL transaction and records each checksum in `mobimarkt_schema_history`. The first upgraded process records the existing idempotent migrations. Add new migrations to the end of the migration list and keep applied SQL files intact. Back up the database before a schema upgrade and test the upgrade against a copy of the staging data.
+
+When `MOBIMARKT_DEMO=0`, previous demo sessions cannot authenticate. Demo jobs already in the database stay in the queue until a demo-enabled instance processes them. Keep production and demo data in separate databases.
+
+Back up PostgreSQL and object storage together. Restore into staging before opening traffic. Production backups, hosted identity, Stripe webhooks, AI providers and store permissions require environment-level verification.
