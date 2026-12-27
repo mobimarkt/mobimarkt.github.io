@@ -58,7 +58,6 @@
 .workspace .editor a .pd-icon { vertical-align:middle; margin-left:6px; }
 .account-entry .account-proof { padding:14px 16px; border-radius:12px; color:#194e9b; background:#eff5ff; gap:4px; }
 .account-entry .account-proof small { color:#324e75; font-size:14px; }
-.account-entry .account-challenge { width:100%; min-height:65px; }
 .account-entry .account-toggle, .account-entry .account-submit { display:flex; align-items:center; justify-content:center; font:inherit; font-weight:600; cursor:pointer; min-height:42px; padding:9px 20px; border-radius:24px; border:none; color:#165cc6; background:transparent; }
 .account-entry .account-submit { background:#165cc6; color:white; }
 .account-entry .account-submit:disabled { cursor:default; opacity:.55; }

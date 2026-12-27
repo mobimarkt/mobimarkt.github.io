@@ -9,7 +9,7 @@ ShipOnce targets the [organization site repository](https://github.com/shiponce/
 3. Run **Kotlin platform checks** on `main` or push a change to that branch. The web job builds and tests the site. The Pages job deploys that artifact and reports the published URL. A change of repository visibility alone does not start the workflow.
 4. Open the deployment URL and check **Studio Notes → Demo app**, switch to another store and reload. The dashboard uses relative URLs. A fork or renamed project needs no route rewrites.
 
-The static build copies the client, CSS, favicon and brand assets into `kotlin/web/build/pages`. It excludes source maps, private configuration, build tools and APKs. The planner works offline with local data. [Optional console access](accounts.md) loads Turnstile on demand and submits a login challenge to Ktor through a top-level navigation. Sessions and private projects remain on the console host. Follow [GitHub's Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) to troubleshoot the deployment environment.
+The static build copies the client, CSS, favicon and brand assets into `kotlin/web/build/pages`. It excludes source maps, private configuration, build tools and APKs. The planner works offline with local data. [Optional console access](accounts.md) starts sign-in or registration with a direct form submission to Ktor. Sessions and private projects remain on the console host. Follow [GitHub's Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) to troubleshoot the deployment environment.
 
 ## Using the planner
 

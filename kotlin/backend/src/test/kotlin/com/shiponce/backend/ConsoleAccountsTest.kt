@@ -21,20 +21,18 @@ import org.junit.Assume.assumeTrue
 
 class ConsoleAccountsTest {
     private val options = LoginOptions("https://identity.example/realm", "shiponce", "fixture",
-        "0x" + "s".repeat(22), "0x" + "t".repeat(33), "https://shiponce.github.io")
+        "https://shiponce.github.io")
     private val key by lazy { RSAKeyGenerator(2048).keyID("fixture").generate() }
     private var proof = listOf("pwd", "otp")
     private var verified = true
     private var subject = "one"
     private var nonce = ""
     private var secondsAgo = 0L
-    private var challenge = """{"success":true,"hostname":"shiponce.github.io","action":"login","challenge_ts":"${now()}"}"""
 
     // Synthetic upstream responses. Signature verification, PostgreSQL and session lookup are real.
     private fun provider(request: HttpRequest): Pair<Int, String> {
         val issuer = options.issuer
         return 200 to when (request.uri().toString()) {
-            "https://challenges.cloudflare.com/turnstile/v0/siteverify" -> challenge
             "$issuer/.well-known/openid-configuration" -> """{"issuer":"$issuer","authorization_endpoint":"$issuer/authorize",
                "token_endpoint":"$issuer/token","jwks_uri":"$issuer/keys"}"""
             "$issuer/keys" -> JWKSet(key.toPublicJWK()).toString()
@@ -72,7 +70,7 @@ class ConsoleAccountsTest {
     }
 
     private fun attempt(auth:ConsoleAuth, action:String="login", next:String="/workspace"):String {
-        val (state,url) = auth.begin(options.pages,next,action,opaque())
+        val (state,url) = auth.begin(options.pages,next,action,"127.0.0.1")
         val query = parseQueryString(URI(url).rawQuery)
         assertEquals(if (action == "register") "create" else "login",query["prompt"])
         assertEquals("0",query["max_age"])
@@ -81,40 +79,24 @@ class ConsoleAccountsTest {
         return state
     }
 
-    @Test fun serverRequiresMatchingTurnstileAndBlocksDirectLogin() = database { pg,settings,auth ->
+    @Test fun onlyTrustedFormsCanStartLoginAndCallbacksAreSingleUse() = database { pg,settings,auth ->
         testApplication {
             application { shiponce(settings,MobileService(pg,settings),WebReleases(pg,settings),WebProjects(pg,settings),pg,auth) }
             val http = createClient { followRedirects = false }
-            suspend fun start(origin:String=options.pages, token:String="sample") = http.post("/auth/start") {
+            suspend fun start(origin:String=options.pages, action:String="login") = http.post("/auth/start") {
                 header(HttpHeaders.Origin,origin)
                 contentType(ContentType.Application.FormUrlEncoded)
-                setBody("action=login&cf-turnstile-response=$token")
+                setBody("action=$action")
             }
             assertEquals(404,http.get("/auth/login").status.value)
             assertEquals(403,start("https://other.github.io").status.value)
-            assertEquals(400,start(token="").status.value)
-            assertEquals(400,start(token="a".repeat(2049)).status.value)
-            val retry = http.post("/auth/start") {
-                header(HttpHeaders.Origin, options.pages)
-                accept(ContentType.Text.Html)
-                contentType(ContentType.Application.FormUrlEncoded)
-                setBody("action=register&continue=%2Fmobile%2Fconnect&cf-turnstile-response=")
-            }
-            assertEquals(400,retry.status.value)
-            assertTrue(retry.bodyAsText().contains("https://shiponce.github.io/?console=register&amp;continue=mobile"))
-            assertTrue(retry.setCookie().isEmpty())
-            val good = challenge
-            for (invalid in listOf("{}",good.replace("login","register"),good.replace("true","false"),
-                good.replace("shiponce.github.io","other.example"))) {
-                challenge = invalid
-                assertEquals(403,start().status.value)
-            }
-            challenge = good
+            assertEquals(400,start(action="").status.value)
+            assertEquals(400,start(action="unknown").status.value)
+            assertTrue(pg.transaction { it.query("SELECT state_hash FROM oidc_attempts"){1}.isEmpty() })
             val response = start()
             assertEquals(200,response.status.value)
             val cookie = response.setCookie().single()
             assertTrue(cookie.httpOnly && cookie.secure && cookie.name=="shiponce_oidc")
-            assertEquals(403, start().status.value)
             assertEquals(0,pg.transaction { it.query("SELECT * FROM sessions"){1}.size })
             val redirect = response.bodyAsText().substringAfter("url=").substringBefore("\"").replace("&amp;","&")
             val query = parseQueryString(URI(redirect).rawQuery)
@@ -130,21 +112,13 @@ class ConsoleAccountsTest {
         }
     }
 
-    @Test fun approvedProofCannotStartTwoParallelLogins() = database { pg,_,auth ->
-        val proof = opaque()
-        val starts = List(2) {
-            java.util.concurrent.CompletableFuture.supplyAsync {
-                try {
-                    auth.begin(options.pages,"/workspace","login",proof)
-                    200
-                } catch (problem: Problem) { problem.status }
-            }
-        }
-        assertEquals(listOf(200,403), starts.map { it.join() }.sorted())
-        pg.transaction { db ->
-            assertEquals(listOf(digest(proof)),db.query("SELECT proof_hash FROM turnstile_redemptions") { it.getString(1) })
-            assertEquals(1,db.query("SELECT state_hash FROM oidc_attempts") { 1 }.size)
-        }
+    @Test fun loginAndRegistrationShareAPerPeerLimit() = database { pg,_,auth ->
+        repeat(30) { auth.begin(options.pages,"/workspace","login","192.0.2.1") }
+        assertEquals(429, assertFailsWith<Problem> {
+            auth.begin(options.pages,"/workspace","register","192.0.2.1")
+        }.status)
+        auth.begin(options.pages,"/workspace","register","192.0.2.2")
+        assertEquals(31, pg.transaction { it.query("SELECT state_hash FROM oidc_attempts"){1}.size })
     }
 
     @Test fun registrationPasswordOnlyStaleAndReplayedProofNeverCreateSessions() = database { pg,_,auth ->
@@ -152,9 +126,7 @@ class ConsoleAccountsTest {
             assertEquals(reason,assertFailsWith<Problem>{ auth.callback(state,state,"code") }.code)
             assertEquals("LOGIN_EXPIRED",assertFailsWith<Problem>{ auth.callback(state,state,"code") }.code)
         }
-        challenge = challenge.replace("login","register")
         reject("REGISTERED",attempt(auth,"register"))
-        challenge = challenge.replace("register","login")
         proof = listOf("pwd")
         reject("MFA_REQUIRED")
         proof = listOf("otp")

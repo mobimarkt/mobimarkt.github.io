@@ -55,8 +55,6 @@ internal class LoginOptions(
     val issuer: String = System.getenv("OIDC_ISSUER").orEmpty().trimEnd('/'),
     val client: String = System.getenv("OIDC_CLIENT_ID").orEmpty(),
     val secret: String = System.getenv("OIDC_CLIENT_SECRET").orEmpty(),
-    val siteKey: String = System.getenv("TURNSTILE_SITE_KEY").orEmpty(),
-    val turnstileSecret: String = turnstileSecret(),
     val pages: String = System.getenv("SHIPONCE_PAGES_ORIGIN").orEmpty().trimEnd('/')
 )
 
@@ -65,7 +63,7 @@ private data class Attempt(val nonce:String, val verifier:String, val destinatio
 
 internal class ConsoleAuth(
     private val pg: Pg, private val settings: Settings,
-    val options: LoginOptions = LoginOptions(),
+    options: LoginOptions = LoginOptions(),
     private val send: (HttpRequest) -> Pair<Int, String> = { boundedResponse(it) }
 ) {
     private val issuer = options.issuer
@@ -73,9 +71,7 @@ internal class ConsoleAuth(
     private val secret = options.secret
     val loginOrigin = options.pages.ifBlank { settings.origin }
     val enabled = !settings.demo && issuer.startsWith("https://") && client.isNotBlank() && secret.isNotBlank() &&
-        settings.origin.startsWith("https://") && originPattern.matches(loginOrigin) &&
-        validTurnstileKeys(options.siteKey, options.turnstileSecret)
-    private val turnstile = Turnstile(options.turnstileSecret, URI(loginOrigin).host.orEmpty(), send)
+        originPattern.matches(settings.origin) && originPattern.matches(loginOrigin)
     @Volatile
     private var configuration: Pair<Instant, JsonObject>? = null
 
@@ -96,21 +92,17 @@ internal class ConsoleAuth(
         return result
     }
 
-    fun begin(origin: String?, destination: String, action: String, response: String): Pair<String, String> {
+    fun begin(origin: String?, destination: String, action: String, peer: String): Pair<String, String> {
         demand(enabled, 503, "LOGIN_DISABLED", "Console sign-in is not configured.")
         demand(origin == loginOrigin, 403, "ORIGIN_DENIED", "Open the console sign-in page.")
-        demand(action in setOf("login", "register") && response.length in 1..2048 && response.isNotBlank(),
-            400, "CHALLENGE_REQUIRED", "Complete the security check and try again.")
-        turnstile.verify(response, action)
+        demand(action in setOf("login", "register"), 400, "LOGIN_ACTION", "Choose sign in or registration.")
+        pg.transaction { it.limits("console-start:$peer", 30, 60) }
         val info = discovery()
         val state = opaque()
         val verifier = opaque()
         val nonce = opaque()
         val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
         pg.transaction { db ->
-            db.execute("DELETE FROM turnstile_redemptions WHERE expires<=now()")
-            val firstUse = db.execute("INSERT INTO turnstile_redemptions(proof_hash) VALUES (?) ON CONFLICT DO NOTHING", digest(response))
-            demand(firstUse == 1, 403, "CHALLENGE_FAILED", "Complete a new security check.")
             db.execute("DELETE FROM oidc_attempts WHERE expires<now()")
             db.execute("""INSERT INTO oidc_attempts(state_hash,nonce,verifier,destination,expires,registration)
                 VALUES (?,?,?,?,now()+interval '10 minutes',?)""", digest(state), nonce, verifier,

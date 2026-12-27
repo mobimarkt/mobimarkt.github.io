@@ -28,28 +28,18 @@ jobs:
       SHIPONCE_TEST_DATABASE_URL: postgres://shiponce:shiponce-test@127.0.0.1:5432/shiponce
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       SHIPONCE_CONSOLE_ORIGIN: ${{ vars.SHIPONCE_CONSOLE_ORIGIN }}
-      TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-      - name: Validate the tunnel profile with synthetic settings
+      - name: Validate the console deployment with synthetic settings
         env:
           SHIPONCE_ORIGIN: https://console.example.org
           OIDC_ISSUER: https://identity.example.org/realms/shiponce
           OIDC_CLIENT_SECRET: fixture
-          TURNSTILE_SITE_KEY: fixture
-          TURNSTILE_SECRET_KEY: fixture
-          SHIPONCE_TUNNEL_TOKEN_FILE: /tmp/shiponce-fixture.token
         run: |
           set -euo pipefail
-          docker compose -f deploy/console.compose.yaml --profile tunnel config --format json |
-            jq -e '.services.tunnel as $t |
-              $t.depends_on.console.condition == "service_healthy" and
-              ($t.ports // [] | length) == 0 and $t.read_only == true and
-              $t.secrets[0].source == "tunnel_token" and
-              $t.command[-2:] == ["--token-file", "/run/secrets/tunnel_token"] and
-              $t.healthcheck.test[-1] == "ready" and
-              .services.console.ports[0].host_ip == "127.0.0.1" and
+          docker compose -f deploy/console.compose.yaml config --format json |
+            jq -e '.services.console.ports[0].host_ip == "127.0.0.1" and
               .services.console.environment.SHIPONCE_DEMO == "0"' >/dev/null
       - run: kotlin/gradlew -p kotlin -PserverOnly :backend:installDist :web:pagesDistribution :tools:installDist --no-daemon
       - run: |
@@ -68,9 +58,9 @@ jobs:
             curl --proto '=https' --fail --silent --show-error --max-time 12 --retry 2 --max-filesize 32768 "$console/$1"
           }
           fetch readyz | jq -e '.status == "ok" and .service == "shiponce-ktor" and .demo == false' >/dev/null
-          fetch api/console/session | jq -e --arg key "$TURNSTILE_SITE_KEY" --arg origin "https://${GITHUB_REPOSITORY_OWNER,,}.github.io" '
+          fetch api/console/session | jq -e --arg origin "https://${GITHUB_REPOSITORY_OWNER,,}.github.io" '
             .demoAvailable == false and .oidcAvailable == true and .loginOrigin == $origin
-            and .turnstileSiteKey == $key and .workspaces == [] and (has("email") | not)' >/dev/null
+            and .workspaces == [] and (has("email") | not)' >/dev/null
       - name: Package the tested static site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

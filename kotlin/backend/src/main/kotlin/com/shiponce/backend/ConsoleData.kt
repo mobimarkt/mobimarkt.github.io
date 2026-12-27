@@ -12,10 +12,7 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
         buildJsonObject {
             put("demoAvailable",settings.demo)
             put("oidcAvailable",auth.enabled)
-            if (auth.enabled) {
-                put("turnstileSiteKey", auth.options.siteKey)
-                put("loginOrigin", auth.loginOrigin)
-            }
+            if (auth.enabled) put("loginOrigin", auth.loginOrigin)
             if(country!=null)put("currency",com.shiponce.contracts.marketCurrency(country))
             if(session!=null) {
                 put("name",session.name)

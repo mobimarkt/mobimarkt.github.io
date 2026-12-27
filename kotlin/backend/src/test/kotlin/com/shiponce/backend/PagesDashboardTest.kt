@@ -123,18 +123,13 @@ class PagesDashboardTest {
                 assertThat(page.locator(".pd-pick-store")).containsText("Apple App Store")
                 assertEquals(375, (page.evaluate("document.documentElement.scrollWidth") as Number).toInt())
                 assertTrue(errors.isEmpty(), errors.joinToString("\n"))
-                // Fake the widget only in this isolated browser. No cloud or user account is touched.
+                // Intercept the form submission locally. No real accounts are created.
                 val console = "https://console.shiponce.example"
                 val configured = Files.readString(root.resolve("index.html"))
-                    .replace(Regex("""<base [^>]*>"""), """<base href="./" data-pages="true" data-console="$console" data-sitekey="synthetic-key">""")
+                    .replace(Regex("""<base [^>]*>"""), """<base href="./" data-pages="true" data-console="$console">""")
                     .replace(Regex("""form-action [^;]+;"""), "form-action $console/auth/start;")
-                    .replace("connect-src 'none'", "script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self'")
                 page.route(base+"?console=register") { route ->
                     route.fulfill(Route.FulfillOptions().setContentType("text/html").setBody(configured))
-                }
-                page.route("https://challenges.cloudflare.com/turnstile/**") { route ->
-                    route.fulfill(Route.FulfillOptions().setContentType("text/javascript")
-                        .setBody("""window.turnstile={render:(el,opts)=>{window.expireTest=opts['expired-callback'];opts.callback('test-'+opts.action);return 'test'},remove:()=>{}}"""))
                 }
                 page.route("$console/auth/start") { route ->
                     route.fulfill(Route.FulfillOptions().setContentType("text/plain").setBody("Test only"))
@@ -142,16 +137,15 @@ class PagesDashboardTest {
                 page.navigate(base+"?console=register")
                 assertThat(page.locator(".account-submit")).hasText("Hesap oluştur")
                 assertThat(page.locator(".account-submit")).isEnabled()
-                page.evaluate("window.expireTest()")
-                assertThat(page.locator(".account-submit")).isDisabled()
-                page.getByText("Tekrar dene").click()
-                assertThat(page.locator(".account-submit")).isEnabled()
+                assertThat(page.locator(".account-form input")).hasCount(2)
+                assertThat(page.locator(".account-form input[name=action]")).hasValue("register")
+                assertThat(page.locator("iframe")).hasCount(0)
                 page.locator(".account-toggle").click()
                 assertThat(page.locator(".account-submit")).hasText("Giriş yap")
                 val submit = page.waitForRequest("$console/auth/start") { page.locator(".account-submit").click() }
                 assertEquals("POST", submit.method())
                 assertEquals("https://shiponce.github.io", submit.headers()["origin"])
-                assertTrue(submit.postData().orEmpty().contains("cf-turnstile-response=test-login"))
+                assertEquals("action=login&continue=%2Fworkspace", submit.postData())
                 assertTrue(errors.isEmpty(), errors.joinToString("\n"))
             }
         }

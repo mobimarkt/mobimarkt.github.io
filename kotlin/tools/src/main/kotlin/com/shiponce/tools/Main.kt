@@ -56,16 +56,6 @@ internal fun stub(vararg values:Pair<String,String>)=buildJsonObject{values.forE
 internal val noBody=JsonObject(emptyMap())
 
 fun main(args:Array<String>){
-    if(args.firstOrNull()=="tunnel-check"){
-        try {
-            checkTunnelFile(args.drop(1))
-            return
-        } catch (_: Exception) {
-            // A malformed input or exception may contain all or part of the credential.
-            System.err.println("Tunnel check failed. Check the file, tunnel ID and optional private output path.")
-            kotlin.system.exitProcess(1)
-        }
-    }
     if(args.firstOrNull()=="store-check"){
         try { println(checkStoreAccess(args.drop(1))); return }
         catch(error:Exception){System.err.println(error.message?:"Store access could not be verified");kotlin.system.exitProcess(1)}
@@ -77,7 +67,6 @@ fun main(args:Array<String>){
     if(args.isEmpty()||args[0]=="help"){
         println("shiponce apps list | builds list PROJECT | upload PROJECT FILE | release create PROJECT MANIFEST | release preflight RELEASE | release status RELEASE | release submit RELEASE PLAN HASH TARGET... | mcp")
         println("shiponce store-check play PACKAGE | store-check apple BUNDLE_ID")
-        println("shiponce tunnel-check INPUT [--prepare PRIVATE.token]")
         return
     }
     try{
