@@ -7,9 +7,9 @@ ShipOnce targets the [organization site repository](https://github.com/shiponce/
 1. Before making a repository public, review its history for credentials, private files and third-party rights. Choose an appropriate source license. The bundled font has its own license.
 2. On the public repository, select **Settings → Pages → Build and deployment → Source → GitHub Actions**. Leave the custom domain blank. Restrict deployments in the `github-pages` environment to `main`.
 3. Run **Kotlin platform checks** on `main` or push a change to that branch. The web job builds and tests the site. The Pages job deploys that artifact and reports the published URL. A change of repository visibility alone does not start the workflow.
-4. Open the deployment URL and check **Studio Notes → Demo app**, switch to another store and reload. The dashboard uses relative URLs. A fork or renamed project needs no route rewrites.
+4. Open the deployment URL and choose **Explore the console → Studio Notes → Open plan**, switch to another store and reload. The dashboard uses relative URLs. A fork or renamed project needs no route rewrites.
 
-The static build copies the client, CSS, favicon and brand assets into `kotlin/web/build/pages`. It excludes source maps, backend configuration, build tools and APKs. The browser uses no session, identity provider or cross-origin API. Follow [GitHub's Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) to troubleshoot the deployment environment.
+The static build copies the client, CSS, favicon and brand assets into `kotlin/web/build/pages`. It excludes source maps, private configuration, build tools and APKs. The planner works offline with local data. [Optional console access](accounts.md) starts sign-in or registration with a direct form submission to Ktor. Sessions and private projects remain on the console host. Follow [GitHub's Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) to troubleshoot the deployment environment.
 
 ## Using the planner
 

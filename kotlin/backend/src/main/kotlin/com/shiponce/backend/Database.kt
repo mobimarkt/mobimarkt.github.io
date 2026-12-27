@@ -138,7 +138,8 @@ internal class Pg(settings: Settings) : AutoCloseable {
     override fun close() = data.close()
 }
 
-private val schemaMigrations = listOf("001_initial.sql", "mobile.sql", "002_console_features.sql", "003_web_sessions.sql")
+private val schemaMigrations = listOf("001_initial.sql", "mobile.sql", "002_console_features.sql", "003_web_sessions.sql",
+    "004_console_accounts.sql", "005_registration_profiles.sql")
 
 internal fun Connection.execute(sql: String, vararg params: Any?): Int = prepareStatement(sql).use { statement ->
     params.forEachIndexed { index, value -> statement.setObject(index + 1, value) }

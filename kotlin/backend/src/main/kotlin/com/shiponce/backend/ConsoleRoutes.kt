@@ -25,16 +25,43 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
     fun ApplicationCall.sessionCookie(value:String,seconds:Int=43200,name:String="shiponce_session"){
         response.cookies.append(Cookie(name,value,maxAge=seconds,path="/",secure=secured,httpOnly=true,extensions=mapOf("SameSite" to "Lax")))
     }
-    get("/auth/login"){
+    post("/auth/start"){
         call.safe {
-            val (state,url)=withContext(Dispatchers.IO){data.auth.begin(call.request.queryParameters["continue"].orEmpty())}
-            call.sessionCookie(state,600,"shiponce_oidc");call.respondRedirect(url)
+            demand(call.request.contentType().withoutParameters() == ContentType.Application.FormUrlEncoded,
+                415,"CONTENT_TYPE","Use the sign-in form.")
+            val fields = parseQueryString(call.receiveChannel().limited(8192).toString(Charsets.UTF_8))
+            val (state,url) = withContext(Dispatchers.IO) {
+                data.auth.begin(call.request.headers[HttpHeaders.Origin], fields["continue"].orEmpty(),
+                    fields["action"].orEmpty(), call.request.local.remoteAddress, fields["email"].orEmpty().trim(),
+                    fields["accountType"].orEmpty(), fields["fullName"].orEmpty(), fields["company"].orEmpty())
+            }
+            call.sessionCookie(state,600,"shiponce_oidc")
+            // End the cross-origin form navigation here. Only this document navigates to the trusted issuer.
+            val target = url.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+            call.response.header("Referrer-Policy","no-referrer")
+            call.response.header("Content-Security-Policy","default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+            call.respondText("""<!doctype html><html><head><meta charset="utf-8"><title>ShipOnce Console</title>
+                <meta http-equiv="refresh" content="0;url=$target"></head>
+                <body><a href="$target">Continue to ShipOnce Console</a></body></html>""", ContentType.Text.Html)
         }
     }
     get("/auth/callback"){
         call.safe{
-            val (token,next)=withContext(Dispatchers.IO){data.auth.callback(call.request.queryParameters["state"],call.request.cookies["shiponce_oidc"],call.request.queryParameters["code"])}
-            call.sessionCookie(token);call.sessionCookie("",0,"shiponce_oidc");call.respondRedirect(next)
+            call.response.header("Referrer-Policy","no-referrer")
+            call.sessionCookie("",0,"shiponce_oidc")
+            try {
+                val (token,next)=withContext(Dispatchers.IO){data.auth.callback(call.request.queryParameters["state"],call.request.cookies["shiponce_oidc"],call.request.queryParameters["code"])}
+                call.sessionCookie(token)
+                call.respondRedirect(next)
+            } catch (error:Problem) {
+                val reason = when(error.code) {
+                    "REGISTERED" -> "registered"
+                    "MFA_REQUIRED" -> "mfa"
+                    "EMAIL_REQUIRED" -> "email"
+                    else -> "retry"
+                }
+                call.respondRedirect("/sign-in?notice=$reason")
+            }
         }
     }
     post("/auth/demo"){
@@ -76,6 +103,44 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
                 call.safe{
                     call.checkBrowserOrigin(settings);val body=call.strictBody<AccountConnection>()
                     call.respond(withContext(Dispatchers.IO){data.connection(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),body.store,body.label)})
+                }
+            }
+            post("/inventory/play-tracks") {
+                call.safe {
+                    call.checkBrowserOrigin(settings)
+                    val input = call.strictBody<PlayTrackQuery>()
+                    withContext(Dispatchers.IO) {
+                        data.refreshTracks(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),input)
+                    }
+                    call.respond(mapOf("status" to "refreshed"))
+                }
+            }
+            post("/inventory/project") {
+                call.safe {
+                    call.checkBrowserOrigin(settings)
+                    val input = call.strictBody<InventorySelection>()
+                    call.respond(withContext(Dispatchers.IO) {
+                        data.inventoryProject(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),input)
+                    })
+                }
+            }
+            post("/inventory/{store}/refresh") {
+                call.safe {
+                    call.checkBrowserOrigin(settings)
+                    call.respond(withContext(Dispatchers.IO) {
+                        data.importInventory(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),
+                            call.parameters["store"].orEmpty(),null)
+                    })
+                }
+            }
+            put("/inventory/{store}") {
+                call.safe {
+                    call.checkBrowserOrigin(settings)
+                    val input = call.strictBody<StoreImport>()
+                    call.respond(withContext(Dispatchers.IO) {
+                        data.importInventory(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),
+                            call.parameters["store"].orEmpty(),input)
+                    })
                 }
             }
             get("/ai"){
@@ -237,14 +302,15 @@ internal fun Route.consoleWeb(root: Path){
     suspend fun ApplicationCall.shell(){
         if(!Files.isRegularFile(index))respond(HttpStatusCode.ServiceUnavailable,"ShipOnce web distribution has not been built.")
         else {
-            response.headers.append("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+            response.headers.append("Content-Security-Policy","default-src 'self'; script-src 'self'; frame-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+            response.headers.append(HttpHeaders.CacheControl,"no-store")
             response.headers.append("X-Content-Type-Options","nosniff")
             response.headers.append("Referrer-Policy","strict-origin-when-cross-origin")
             respondFile(index.toFile())
         }
     }
     get("/"){call.shell()}
-    listOf("/about","/pricing","/mobile","/mobile/connect","/docs","/status","/sign-in","/demo","/workspace").forEach{path->get(path){call.shell()}}
+    listOf("/about","/pricing","/mobile","/mobile/connect","/docs","/status","/sign-in","/register","/demo","/workspace").forEach{path->get(path){call.shell()}}
     get("/w/{rest...}"){call.shell()}
     staticFiles("/brand",root.resolve("brand").toFile())
     for(file in consoleEntryFiles.drop(1) + listOf("style.css","favicon.ico")){

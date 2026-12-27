@@ -60,9 +60,10 @@ fun main() {
     }.start(wait = true)
 }
 
-internal fun Application.shiponce(settings: Settings, service: MobileService, web: WebReleases, projects: WebProjects, pg: Pg) {
+internal fun Application.shiponce(settings: Settings, service: MobileService, web: WebReleases, projects: WebProjects, pg: Pg,
+                                  auth: ConsoleAuth = ConsoleAuth(pg, settings)) {
     install(ContentNegotiation) { json(codec) }
-    val data=ConsoleData(pg,settings,ConsoleAuth(pg,settings))
+    val data=ConsoleData(pg,settings,auth)
     val objects=ObjectStore()
     val worker=ConsoleWorker(pg, settings.demo)
     launch(Dispatchers.IO) {

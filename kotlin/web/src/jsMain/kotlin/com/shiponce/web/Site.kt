@@ -78,26 +78,44 @@ internal class ActionState(private val scope:CoroutineScope) {
 @Composable internal fun Feedback(state:ActionState){Message(state.message,state.error)}
 @Composable private fun App(){
     val pages = document.querySelector("base[data-pages]") != null
+    var view by remember { mutableStateOf(window.location.hash) }
+    DisposableEffect(Unit) {
+        val update: (org.w3c.dom.events.Event) -> Unit = {
+            if (window.location.hash != "#main") {
+                view = window.location.hash
+                window.scrollTo(0.0,0.0)
+            }
+        }
+        window.addEventListener("hashchange", update)
+        onDispose { window.removeEventListener("hashchange", update) }
+    }
     val path=if (pages) "/" else window.location.pathname.trimEnd('/').ifEmpty{"/"}
-    var lang by remember{mutableStateOf(runCatching { window.localStorage.getItem("shiponce_language") }.getOrNull()?.takeIf{it in Languages}?:"en")}
+    var lang by remember{mutableStateOf(runCatching { window.localStorage.getItem("shiponce_language") }.getOrNull()?.takeIf{it in Languages}?:if(window.navigator.language.startsWith("tr")) "tr" else "en")}
     val language: (String) -> Unit = {
         lang = it
         runCatching { window.localStorage.setItem("shiponce_language", it) }
     }
     var session by remember{mutableStateOf<JsonObject?>(null)}
     var loadError by remember{mutableStateOf("")}
-    if (path != "/") LaunchedEffect(Unit){
+    if (!pages) LaunchedEffect(Unit){
         runCatching{request("/api/console/session").jsonObject}.onSuccess{session=it}.onFailure{loadError=it.message.orEmpty()}
     }
+    val activeView = view
+    val langCode = lang
     SideEffect{
-        document.documentElement?.setAttribute("lang",lang)
-        document.title=if(path=="/")"ShipOnce — "+label("Dashboard",lang) else "ShipOnce | "+label(when(path){
+        document.documentElement?.setAttribute("lang",langCode)
+        document.title=if(path=="/")"ShipOnce — "+when(activeView) {
+            "#planner" -> label("Dashboard",lang)
+            "#apps" -> label("Projects",lang)
+            else -> "Console"
+        } else "ShipOnce | "+label(when(path){
             "/pricing"->"Pricing";"/mobile"->"Mobile";"/docs"->"Documentation";"/status"->"Store readiness";else->"Release workspace"
         },lang)
     }
     CompositionLocalProvider(Locale provides lang){
-        if (path == "/") {
-            LocalDashboard(pages, language)
+        if (path == "/" || path == "/sign-in" || path == "/register") {
+            if (path == "/" && view in setOf("#apps","#planner")) LocalDashboard(pages, language, view == "#apps")
+            else Welcome(pages, session, language, loadError)
             return@CompositionLocalProvider
         }
         HeaderBar(session,lang,language)
@@ -110,7 +128,7 @@ internal class ActionState(private val scope:CoroutineScope) {
                 path=="/mobile/connect"->ConnectPhone(session)
                 path=="/docs"||path=="/status"->Docs(path=="/status")
                 path=="/workspace"->WorkspacePicker(session)
-                path=="/sign-in"||path=="/demo"->SignIn(session,path=="/demo")
+                path=="/demo"->DemoEntry(session)
                 else->Home(session?.flag("demoAvailable")==true)
             }
         }
@@ -257,20 +275,16 @@ internal fun formatMoney(cents:Int,currency:String,lang:String):String {
         }
     }
 }
-@Composable private fun SignIn(session:JsonObject?,demo:Boolean){
+@Composable private fun DemoEntry(session:JsonObject?){
     Div({classes("wrap","section","center-card")}){
         Article({classes("card","auth")}){
-            H1{Text(t(if(demo)"Open demo" else "Sign in"))}
-            P{Text(t(if(demo)"Explore release and screenshot flows with simulated providers." else "Use your organization’s identity provider."))}
-            if(demo&&session?.flag("demoAvailable")==true){
+            H1{buttonText("Open demo")}
+            P{buttonText("Explore release and screenshot flows with simulated providers.")}
+            if(session?.flag("demoAvailable")==true){
                 Form(attrs={attr("method","post");attr("action","/auth/demo")}){
                     Button(attrs={classes("btn","primary");type(ButtonType.Submit)}){buttonText("Open demo")}
                 }
-            }else if(!demo&&session?.flag("oidcAvailable")==true){
-                val query=if(window.location.search.contains("continue=mobile"))"?continue=%2Fmobile%2Fconnect" else ""
-                Cta("Sign in","/auth/login"+query)
-            }else Message(t(if(demo)"Demo is disabled on this instance." else "The identity provider is not configured."))
-            if(!demo&&session?.flag("demoAvailable")==true)Cta("Open demo","/demo","secondary")
+            }else if(session!=null) Message(t("Demo is disabled on this instance."))
         }
     }
 }
@@ -284,9 +298,14 @@ internal fun formatMoney(cents:Int,currency:String,lang:String):String {
             if(session==null)P{buttonText("Loading")}
             else if(session.string("name").isEmpty()){
                 Cta("Sign in","/sign-in")
+                if (session.flag("oidcAvailable")) Cta(local("Create account", "Hesap oluştur"),"/register","secondary")
                 if(session.flag("demoAvailable"))Cta("Open demo","/demo","secondary")
             }else{
-                session.items("workspaces").forEach{workspace->
+                if (!session.flag("demo")) {
+                    P { Text(session.string("email")) }
+                    Small { Text(local("Signed in with two factors", "İki faktörle giriş yapıldı")) }
+                }
+                session.items("workspaces").sortedByDescending { it.string("slug") == session.string("home") }.forEach{workspace->
                     Cta(workspace.string("name"),"/w/"+workspace.string("slug")+
                         if(window.location.search.startsWith("?plan="))"/billing"+window.location.search else "")
                 }
@@ -297,6 +316,7 @@ internal fun formatMoney(cents:Int,currency:String,lang:String):String {
                         window.location.assign("/w/"+result.string("slug"))
                     }
                 }
+                SignOut()
             }
             Feedback(state)
         }

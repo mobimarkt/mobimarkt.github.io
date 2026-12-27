@@ -4,7 +4,11 @@ ShipOnce helps you prepare mobile apps for Google Play, the Apple App Store, Sam
 
 ## Publishing dashboard
 
-Open the app switcher and choose **Add app** to start with a blank plan. Studio Notes is a labeled example. Select a store, fill in its setup tasks and open its official console for the required declarations. Use **Create release** for a fresh set of channel checklists. **Publishing overview** compares all eight stores for the selected version.
+For private projects, follow the [ShipOnce Console account guide](docs/accounts.md). Account creation uses verified email and sign-in requires a password and an authenticator code. On a Pages deployment, the account forms stay offline until an HTTPS console origin is configured. Local demo plans stay separate from account data.
+
+From [ShipOnce](https://shiponce.github.io/), choose **Explore the console → Add app** to start with a blank plan. The home page compares registration fees. In **All apps**, select multiple stores, filter by status or choose a local APK, AAB or IPA for format suggestions. The file stays on your device. See the [store inventory guide](docs/store-inventory.md) for workspace imports, read-only integrations and channel checks.
+
+Studio Notes is a labeled example. Select a store, fill in its setup tasks and open its official console for the required declarations. Use **Create release** for a fresh set of channel checklists. **Publishing overview** compares all eight stores for the selected version.
 
 | Deployment | What it does | Where plans live |
 | --- | --- | --- |

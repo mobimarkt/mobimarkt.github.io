@@ -1,0 +1,74 @@
+{
+  "realm": "shiponce",
+  "enabled": true,
+  "displayName": "ShipOnce Console",
+  "sslRequired": "all",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
+  "verifyEmail": true,
+  "resetPasswordAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(12) and notUsername and notEmail",
+  "rememberMe": false,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en", "tr", "de", "es", "zh-CN", "ru"],
+  "defaultLocale": "en",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyInitialCounter": 0,
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyCodeReusable": false,
+  "browserFlow": "ShipOnce two factors",
+  "authenticatorConfig": [
+    { "alias": "password proof", "config": { "default.reference.value": "pwd", "default.reference.maxAge": "600" } },
+    { "alias": "code proof", "config": { "default.reference.value": "otp", "default.reference.maxAge": "600" } }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "ShipOnce two factors",
+      "description": "Ask for a password and an authenticator code on every sign-in.",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-username-password-form", "authenticatorConfig": "password proof", "requirement": "REQUIRED", "priority": 10 },
+        { "authenticator": "auth-otp-form", "authenticatorConfig": "code proof", "requirement": "REQUIRED", "priority": 20 }
+      ]
+    }
+  ],
+  "smtpServer": {
+    "host": "${SHIPONCE_SMTP_HOST}", "port": "${SHIPONCE_SMTP_PORT}",
+    "user": "${SHIPONCE_SMTP_USER}", "password": "${SHIPONCE_SMTP_PASSWORD}",
+    "from": "${SHIPONCE_SMTP_FROM}", "fromDisplayName": "ShipOnce",
+    "auth": "true", "starttls": "true", "ssl": "false"
+  },
+  "clients": [
+    {
+      "clientId": "shiponce",
+      "name": "ShipOnce Console",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "fullScopeAllowed": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${SHIPONCE_ORIGIN}/auth/callback"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "Sign-in methods",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-amr-mapper",
+          "config": { "id.token.claim": "true", "access.token.claim": "false" }
+        }
+      ]
+    }
+  ]
+}

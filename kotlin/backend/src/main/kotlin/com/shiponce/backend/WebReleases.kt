@@ -121,7 +121,9 @@ private fun createDraft(workspace: JsonObject, projectId: UUID, input: WebDraft,
     demand(input.targets.size in 1..8 && input.targets.map(WebTarget::store).distinct().size == input.targets.size,
         422, "INVALID_TARGET_SCOPE", "Choose one build per store.")
     val targets = input.targets.map { target ->
-        demand(target.store in candidates && target.track in listOf("internal", "review"), 422, "INVALID_STORE", "Choose a known store and track.")
+        val store = StoreCatalog.firstOrNull { it.id == target.store }
+        demand(store != null && (target.track == "review" || target.track in store.releaseChannels()),
+            422, "INVALID_STORE", "Choose a known store and track.")
         val artifact = workspace.arr("files").find { it.text("id") == target.buildId && it.text("projectId") == projectId.toString() && it.text("kind") == "build" }
         demand(artifact != null, 422, "BUILD_NOT_FOUND", "Choose a build from the current project.")
         val existing = previous?.arr("targets")?.find { it.text("store") == target.store }

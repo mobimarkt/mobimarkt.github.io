@@ -1,6 +1,6 @@
 # Kotlin architecture
 
-The same web application has two distributions. The GitHub Pages build has a relative base URL and disables network requests to APIs. It renders the local dashboard without a session lookup. Ktor serves the regular build from the origin root and retains the authenticated workspace routes. See [Publishing dashboard](pages.md).
+The same web application has two distributions. The GitHub Pages build has a relative base URL and renders the local dashboard without a session lookup. An optional sign-in form starts a top-level navigation to the configured console. Ktor serves the regular build, authentication callbacks and private APIs on one separate origin. See [Publishing dashboard](pages.md) and [Console accounts](accounts.md).
 
 Planning answers are separate from project metadata, signed builds, approval snapshots and provider outcomes. The browser session can write a project plan only with the workspace metadata scope and a matching revision. The server checks the origin, locks the workspace, verifies membership and project ownership, then records an audit event. The mobile and automation APIs have no planner write route.
 

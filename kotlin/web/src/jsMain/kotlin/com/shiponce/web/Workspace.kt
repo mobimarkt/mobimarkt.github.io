@@ -1,12 +1,11 @@
 package com.shiponce.web
 
 import androidx.compose.runtime.*
-import com.shiponce.contracts.StoreCatalog
+import com.shiponce.contracts.*
 import kotlinx.browser.window
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.web.attributes.*
 import org.jetbrains.compose.web.dom.*
-import org.w3c.dom.HTMLInputElement
 
 internal class Console(val org:String,val workspace:JsonObject,val refresh:suspend ()->Unit) {
     val url="/w/"+encode(org)
@@ -27,7 +26,11 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
     LaunchedEffect(slug,session){if(session?.string("name").orEmpty().isNotBlank())state.run(job=refresh)}
     if(workspace==null){
         Div({classes("wrap","section")}){
-            if(session?.string("name").orEmpty().isEmpty()){Cta("Sign in","/sign-in");Cta("Open demo","/demo","secondary")}
+            if(session==null) buttonText("Loading")
+            else if(session.string("name").isEmpty()){
+                Cta("Sign in","/sign-in")
+                if(session.flag("demoAvailable")) Cta("Open demo","/demo","secondary")
+            }
             else Feedback(state)
         }
         return
@@ -37,14 +40,13 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
     Div({classes("workspace","wrap")}){
         Aside({classes("side","card")}){
             Small{Text(if(workspace!!.flag("demo"))"DEMO WORKSPACE" else "WORKSPACE")}
-            H3{Text(workspace!!.string("name"))}
+            H3{Text(if (slug == session?.string("home") && session.obj("profile").string("type") != "company") local("Personal workspace", "Kişisel çalışma alanı") else workspace!!.string("name"))}
+            if (!workspace!!.flag("demo")) Small { Text(session?.string("email").orEmpty()) }
             Nav{
                 listOf("overview" to "Overview","projects" to "Projects","releases" to "Releases","connections" to "Connections","ai" to "AI provider keys",
                     "billing" to "Billing","automation" to "Automation").forEach{(route,label)->A(href=data.url+"/"+route,attrs={if(area==route)classes("active")}){Text(t(label))}}
             }
-            Form(attrs={attr("method","post");attr("action","/auth/logout")}){
-                Button(attrs={classes("btn","secondary");type(ButtonType.Submit)}){buttonText("Sign out")}
-            }
+            SignOut()
         }
         Div({classes("workspace-body")}){
             when(area){
@@ -123,8 +125,17 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
     var name by remember{mutableStateOf("")};var android by remember{mutableStateOf("")}
     var ios by remember{mutableStateOf("")};var locale by remember{mutableStateOf("en-US")}
     var creating by remember{mutableStateOf(false)}
-    H1{buttonText("Projects")}
-    if(data.canEdit)WorkButton("New project",kind="secondary"){creating=!creating}
+    Div({classes("hub-heading")}) {
+        H1{Text(local("All apps","Tüm uygulamalar"))}
+        if(data.canEdit) WorkButton("New project",kind="secondary"){creating=!creating}
+    }
+    if (data.workspace.flag("demo")) Message(local("Demo workspace · Store statuses and actions are simulated.",
+        "Demo çalışma alanı · Mağaza durumları ve işlemleri simüle edilir."))
+    InventoryRefresh(data)
+    if (data.workspace.items("projects").isEmpty()) P {
+        Text(local("Create your first project to edit store listings and track releases.",
+            "Mağaza girişlerini düzenlemek ve yayınları takip etmek için ilk projenizi oluşturun."))
+    }
     if(creating)Article({classes("card","spaced","editor")}){
         H2{buttonText("New project")}
         Field("Project name",name){name=it};Field("Android package",android){android=it}
@@ -136,16 +147,16 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
             }
         };Feedback(state)
     }
-    Div({classes("grid","three","spaced")}){
-        data.workspace.items("projects").forEach{item->
-            Article({classes("card")}){
-                H3{A(href=data.url+"/projects/"+item.string("id")){Text(item.string("name"))}}
-                P{Text(item.string("android").ifBlank{item.string("ios")})}
-                Small{Text(item.string("locale"))}
-            }
+    WorkspaceInventory(data)
+    Div({classes("hub-bottom")}) {
+        Section({classes("package-card")}) {
+            H2{buttonText("Connections")}
+            P{Text(local("Link a developer account or import a list of apps. Unknown means the store has not reported a status.",
+                "Geliştirici hesabı bağlayın veya uygulama listesini içe aktarın. Bilinmiyor durumunda mağazadan yayın bilgisi alınmamıştır."))}
+            Cta("Connections",data.url+"/connections","secondary")
         }
+        StoreDirectory()
     }
-    if(data.workspace.items("projects").isEmpty())Message(t("No projects yet"))
 }
 @Composable private fun Project(data:Console,project:JsonObject,page:String){
     val id=project.string("id")
@@ -169,10 +180,13 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
         }
     }
 }
+private fun restoreSelect(value: String) {
+    (kotlinx.browser.document.activeElement as? org.w3c.dom.HTMLSelectElement)?.value = value
+}
 @Composable private fun ListingEditor(data:Console,project:JsonObject){
     val state=actions();val id=project.string("id")
     var locale by remember{mutableStateOf(project.string("locale"))}
-    var store by remember{mutableStateOf("")}
+    var store by remember{mutableStateOf(window.location.hash.removePrefix("#").takeIf { key -> StoreCatalog.any { it.id==key } }.orEmpty())}
     var newLocale by remember{mutableStateOf("")}
     val listings=project.obj("listing")
     val shared=listings.obj(locale)
@@ -181,12 +195,29 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
     var values by remember(locale,store,project.number("revision")){mutableStateOf(fields.keys.associateWith{
         if(store.isBlank())shared.string(it) else project.obj("overrides").obj("$store/$locale").string(it)
     })}
-    Article({classes("card","editor")}){
-        Choices("Listing locale",locale,listings.keys.map{it to it}){locale=it}
-        Choices("Store",store,listOf("" to "Shared listing")+StoreCatalog.map{it.id to it.name}){store=it}
+    val saved = fields.keys.associateWith {
+        if (store.isBlank()) shared.string(it) else project.obj("overrides").obj("$store/$locale").string(it)
+    }
+    val dirty = saved != values
+    val warning = local("Discard unsaved changes to this listing?","Bu mağaza girişindeki kaydedilmemiş değişiklikler silinsin mi?")
+    DisposableEffect(dirty) {
+        val handler: (org.w3c.dom.events.Event) -> Unit = { it.preventDefault(); it.asDynamic().returnValue = true }
+        if (dirty) window.addEventListener("beforeunload", handler)
+        onDispose { window.removeEventListener("beforeunload", handler) }
+    }
+    Article({classes("card","editor")}) {
+        if (dirty) Small { Text(local("Unsaved changes","Kaydedilmemiş değişiklikler")) }
+        Choices("Listing locale",locale,listings.keys.map{it to it}){ if (!state.busy && (!dirty || window.confirm(warning))) locale=it else restoreSelect(locale) }
+        Choices("Store",store,listOf("" to local("Shared listing","Ortak mağaza girişi"))+StoreCatalog.map{it.id to it.name}){ if (!state.busy && (!dirty || window.confirm(warning))) store=it else restoreSelect(store) }
+        if (store.isNotEmpty()) P {
+            Text(local("Empty fields use the shared listing shown below.","Boş alanlarda aşağıdaki ortak mağaza metinleri kullanılır."))
+        }
         fields.forEach{(key,label)->
             if(key in listOf("description","summary","notes"))MultiField(label,values[key].orEmpty()){values=values+(key to it)}
             else Field(label,values[key].orEmpty()){values=values+(key to it)}
+            if (store.isNotEmpty() && values[key].isNullOrBlank() && shared.string(key).isNotBlank()) {
+                Small({ classes("inherited-text") }) { Text(shared.string(key)) }
+            }
         }
         if(data.canEdit) WorkButton("Save",!state.busy){state.run("Listing saved.") {
             val body=buildJsonObject{
@@ -200,7 +231,7 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
     }
     if(data.canEdit) Article({classes("card","editor","spaced")}){
         Field("New locale",newLocale){newLocale=it}
-        WorkButton("Create",!state.busy&&newLocale.isNotBlank()){state.run("Locale added.") {
+        WorkButton("Create",!state.busy&&!dirty&&newLocale.isNotBlank()&&listings.keys.none { it.equals(newLocale.trim(),ignoreCase=true) }){state.run("Locale added.") {
             request(data.releases+"/projects/$id/listing","PUT",buildJsonObject{put("locale",newLocale);put("fields",empty)},project.number("revision"));data.refresh()
         }}
     }
@@ -214,7 +245,7 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
             attr("aria-label",title)
             if(state.busy)disabled()
             onChange{event->
-                val file=(event.target as? HTMLInputElement)?.files?.item(0)
+                val file=event.target.files?.item(0)
                 if(file!=null)state.run("File saved.") {
                     val added=request(data.api+"/projects/"+project.string("id")+"/files?name="+encode(file.name),"POST",raw=file).jsonObject
                     data.refresh();after(added)
@@ -225,8 +256,16 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
 }
 @Composable private fun Media(data:Console,project:JsonObject){
     val state=actions();val id=project.string("id")
+    var latest by remember { mutableStateOf("") }
     H2{buttonText("Builds and media")}
-    if(data.canEdit)Upload(data,project,false,state)
+    if(data.canEdit)Upload(data,project,false,state) { latest = it.string("id") }
+    val build = data.files(id).firstOrNull { it.string("id") == latest && it.string("kind") == "build" }
+    if (build != null) {
+        val known = project.obj("storeApps").keys
+        val route = data.url + "/projects/" + id + "/releases?build=" + encode(latest)
+        Cta("New release",route)
+        StoreSuggestions(build.string("format"),known) { target -> window.location.assign(route + "#" + target.id) }
+    }
     Feedback(state)
     Div({classes("grid","three","spaced")}){
         data.files(id).forEach{file->
@@ -282,26 +321,33 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
 }
 @Composable private fun Connections(data:Console){
     val state=actions();H1{buttonText("Connections")};Feedback(state)
+    AccountNotice()
     Div({classes("grid","three")}){
         StoreCatalog.forEach{store->
             val connected=data.workspace.items("connections").find{it.string("store")==store.id}
             var input by remember(store.id){mutableStateOf(connected?.string("label")?:store.name)}
             Article({classes("card","editor")}){
-                H3{Text(store.name)};Small{Text(store.stage)}
+                H3{Text(store.name)}
+                FeeTag(store)
+                ConnectionGuide(store)
                 if(data.provisions in listOf("OWNER","ADMIN")){
                     Field("Account label",input){input=it}
                     WorkButton("Save",!state.busy,kind="secondary"){state.run("Account reference saved.") {
                         request(data.api+"/connections","POST",payload("store" to store.id,"label" to input));data.refresh()
                     }}
                 }
-                A(href=store.console){Text("Official console ↗")}
+                if (connected != null) ImportPanel(data,store)
+                A(href=store.console){Text(t("Official console") + " ↗")}
             }
         }
     }
 }
 @Composable private fun Releases(data:Console,project:JsonObject?){
     H2{buttonText("Releases")}
-    if(project!=null&&data.canEdit)DraftForm(data,project)
+    if(project!=null) {
+        ChannelSummary(data,project)
+        if(data.canEdit)DraftForm(data,project)
+    }
     val records=data.workspace.items("releases").filter{project==null||it.string("projectId")==project.string("id")}
     records.forEach{ReleasesRow(data,it)}
     if(records.isEmpty())Message(t("No releases yet"))
@@ -312,38 +358,14 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
         Small{Text(item.items("targets").joinToString(" · "){it.string("state").replace('_',' ')})}
     }
 }
-@Composable private fun DraftForm(data:Console,project:JsonObject){
-    val state=actions();var version by remember{mutableStateOf("")};var notes by remember{mutableStateOf("")}
-    var opened by remember{mutableStateOf(false)};var selected by remember{mutableStateOf<Map<String,String>>(emptyMap())}
-    val formats=mapOf("GOOGLE_PLAY" to setOf("AAB","APK"),"APPLE_APP_STORE" to setOf("IPA"),
-        "SAMSUNG_GALAXY" to setOf("AAB","APK"),"HUAWEI_APPGALLERY" to setOf("AAB","APK"))
-    WorkButton("New release",kind="secondary"){opened=!opened}
-    if(!opened)return
-    val builds=data.files(project.string("id")).filter{it.string("kind")=="build"}
-    Article({classes("card","editor","spaced")}){
-        H3{buttonText("New release")};Field("Version",version){version=it};MultiField("Release notes",notes){notes=it}
-        StoreCatalog.forEach{store->
-            val eligible=builds.filter{it.string("format") in (formats[store.id]?:setOf("APK"))}
-            Choices(store.name,selected[store.id].orEmpty(),listOf("" to "Exclude")+eligible.map{it.string("id") to it.string("name")}){
-                selected=if(it.isEmpty())selected-store.id else selected+(store.id to it)
-            }
-        }
-        WorkButton("Save draft",!state.busy&&version.isNotBlank()&&selected.isNotEmpty()){state.run{
-            val body=buildJsonObject{
-                put("version",version);put("notes",notes)
-                put("targets",JsonArray(selected.entries.map{(store,build)->payload("store" to store,"buildId" to build,"track" to if(store=="GOOGLE_PLAY")"internal" else "review")}))
-            }
-            val next=request(data.releases+"/projects/"+project.string("id")+"/releases","POST",body).jsonObject
-            window.location.assign(data.url+"/releases/"+next.string("id"))
-        }}
-        Feedback(state)
-    }
-}
 @Composable private fun ReleaseDetail(data:Console,release:JsonObject){
     val state=actions()
     val id=release.string("id");val route=data.releases+"/releases/"+id
     val plan=release.obj("plan")
     val eligible=release.items("targets").filter{it.string("state")=="APPROVED"}
+    if (data.canEdit && release.string("operationId").isBlank()) {
+        data.project(release.string("projectId"))?.let { DraftForm(data,it,release) }
+    }
     var excluded by remember{mutableStateOf(false)}
     H1{Text(t("Releases")+" · "+release.string("version"))}
     if(release.string("notes").isNotBlank())P{Text(release.string("notes"))}
@@ -374,7 +396,9 @@ internal class Console(val org:String,val workspace:JsonObject,val refresh:suspe
             val store=StoreCatalog.find{it.id==target.string("store")}
             val targetPlan=plan.items("targets").find{it.string("store")==target.string("store")}
             Article({classes("card")}){
-                H3{Text(store?.name?:target.string("store"))};Small{Text(target.string("state").replace('_',' '))}
+                H3{Text(store?.name?:target.string("store"))};Small{Text(target.string("track")+" · "+target.string("state").replace('_',' '))}
+                targetPlan?.strings("issues")?.forEach{P{Text(it)}}
+                if(store!=null && !data.workspace.flag("demo"))External(store.console,t("Official console"))
                 P{Text(target.string("note"))}
                 targetPlan?.strings("manual")?.forEach{P{Text(it)}}
                 if(target.string("state")=="RETRY_WAIT"&&data.canApprove)WorkButton("Retry target",!state.busy,"secondary"){

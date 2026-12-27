@@ -1,5 +1,6 @@
 *
 !kotlin/
+**/*_[Ss]ecrets.txt
 **/.gradle
 **/.kotlin
 **/.idea
@@ -12,3 +13,6 @@ kotlin/local.properties
 **/*.p12
 **/*.pem
 **/*.key
+**/*.token
+**/*.secret
+**/.env*

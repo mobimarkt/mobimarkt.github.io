@@ -27,9 +27,20 @@ jobs:
       SHIPONCE_TEST_ORIGIN: http://localhost:8180
       SHIPONCE_TEST_DATABASE_URL: postgres://shiponce:shiponce-test@127.0.0.1:5432/shiponce
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      SHIPONCE_CONSOLE_ORIGIN: ${{ vars.SHIPONCE_CONSOLE_ORIGIN }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - name: Validate the console deployment with synthetic settings
+        env:
+          SHIPONCE_ORIGIN: https://console.example.org
+          OIDC_ISSUER: https://identity.example.org/realms/shiponce
+          OIDC_CLIENT_SECRET: fixture
+        run: |
+          set -euo pipefail
+          docker compose -f deploy/console.compose.yaml config --format json |
+            jq -e '.services.console.ports[0].host_ip == "127.0.0.1" and
+              .services.console.environment.SHIPONCE_DEMO == "0"' >/dev/null
       - run: kotlin/gradlew -p kotlin -PserverOnly :backend:installDist :web:pagesDistribution :tools:installDist --no-daemon
       - run: |
           export SHIPONCE_BROWSER_EXECUTABLE="$(command -v google-chrome)"
@@ -38,6 +49,18 @@ jobs:
           trap 'kill "$service" 2>/dev/null || true' EXIT
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8180/readyz
           kotlin/gradlew -p kotlin -PserverOnly :backend:test :tools:test --no-daemon
+      - name: Check the account console before enabling sign-in on Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private && env.SHIPONCE_CONSOLE_ORIGIN != ''
+        run: |
+          set -euo pipefail
+          console="${SHIPONCE_CONSOLE_ORIGIN%/}"
+          fetch() {
+            curl --proto '=https' --fail --silent --show-error --max-time 12 --retry 2 --max-filesize 32768 "$console/$1"
+          }
+          fetch readyz | jq -e '.status == "ok" and .service == "shiponce-ktor" and .demo == false' >/dev/null
+          fetch api/console/session | jq -e --arg origin "https://${GITHUB_REPOSITORY_OWNER,,}.github.io" '
+            .demoAvailable == false and .oidcAvailable == true and .loginOrigin == $origin
+            and .workspaces == [] and (has("email") | not)' >/dev/null
       - name: Package the tested static site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
