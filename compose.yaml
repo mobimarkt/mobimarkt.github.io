@@ -15,7 +15,7 @@ services:
   mobimarkt:
     build: .
     environment:
-      DATABASE_URL: postgres://mobimarkt:mobimarkt-local@postgres:5432/mobimarkt?sslmode=disable
+      DATABASE_URL: postgres://mobimarkt:mobimarkt-local@postgres:5432/mobimarkt
       MOBIMARKT_DEMO: "1"
       MOBIMARKT_ORIGIN: http://localhost:8180
     ports:

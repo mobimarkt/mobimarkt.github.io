@@ -15,7 +15,7 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-mobimarkt}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OIDC client secret}
     healthcheck:
-      test: ["CMD", "/app/probe"]
+      test: ["CMD", "java", "-Xmx48m", "-cp", "/app/backend/lib/*", "com.mobimarkt.backend.ConsoleProbe"]
       interval: 30s
       timeout: 10s
       retries: 3

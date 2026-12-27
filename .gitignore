@@ -7,7 +7,9 @@ test-results/
 .env*
 !.env.example
 **/.gradle/
-server/.*/
+**/.kotlin/
+kotlin/**/build/
+kotlin/local.properties
 **/xcuserdata/
 *.apk
 *.ipa
@@ -27,7 +29,3 @@ google-services.json
 GoogleService-Info.plist
 *.token
 *.secret
-server/.dart_tool/
-**/.kotlin/
-**/build/
-**/local.properties
