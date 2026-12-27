@@ -91,19 +91,43 @@ private fun targetStore(project:JsonObject) = StoreCatalog.find { it.id == windo
     val store = StoreCatalog.first { it.id == id }
     val appId = project.obj("storeApps").string(id)
     val imported = data.workspace.obj("inventory").obj(id).items("apps").firstOrNull { it.string("id") == appId }
+    val play = id == "GOOGLE_PLAY" && imported != null && appId == project.string("android")
+    val report = if (play) data.workspace.obj("playReports").obj(appId) else empty
+    val labels = statusLabels()
     val records = data.workspace.items("releases").filter { it.string("projectId") == project.string("id") }
     val base = data.url + "/projects/" + project.string("id")
     Section({ classes("channel-card") }) {
         Choices("Store",id,StoreCatalog.map { it.id to it.name }) { id = it }
+        if (play && data.workspace.flag("playTracksAvailable")) {
+            val read = actions()
+            var closed by remember(appId) { mutableStateOf(report.obj("tracks").obj("closed").string("track")) }
+            RowClass("row track-refresh") {
+                Field(local("Closed track ID (optional)","Kapalı test kanalı kimliği (isteğe bağlı)"),closed) { closed = it }
+                WorkButton(local("Read Play tracks","Play kanallarını getir"),!read.busy,"secondary") {
+                    read.run {
+                        request(data.api + "/inventory/play-tracks","POST",payload("projectId" to project.string("id"),"closed" to closed))
+                        data.refresh()
+                    }
+                }
+            }
+            Feedback(read)
+        }
+        if (report.isNotEmpty()) Small { Text("Google Play · " + report.string("updatedAt").take(16).replace('T',' ') + " UTC") }
         StoreWorkflow(store, Locale.current == "tr").tracks.filter { it.id in store.releaseChannels() }.forEach { channel ->
             val release = records.find { row -> row.items("targets").any { it.string("store") == id && it.string("track") == channel.id } }
             val tracks = imported?.obj("channels") ?: empty
+            val current = report.obj("tracks").obj(channel.id)
+            val codes = current.strings("versionCodes").joinToString(", ")
             Div({ classes("channel") }) {
                 Icon(channel.icon)
                 Div {
                     Span({classes("pd-strong")}) { Text(channel.title) }
                     Small {
                         Text(when {
+                            current.isNotEmpty() && current.number("count") == 0 ->
+                                local("No current release in this track","Bu kanalda mevcut sürüm yok")
+                            current.isNotEmpty() -> labels[current.string("state")].orEmpty() +
+                                if (codes.isEmpty()) "" else " · " + local("Build ","Paket ") + codes
                             channel.id !in tracks -> local("Store status unknown","Mağaza durumu bilinmiyor")
                             tracks.string(channel.id).isEmpty() -> local("No build in imported list","Aktarılan listede paket yok")
                             else -> local("Imported build ","Aktarılan paket ") + tracks.string(channel.id)
@@ -129,7 +153,10 @@ private fun targetStore(project:JsonObject) = StoreCatalog.find { it.id == windo
 @Composable internal fun DraftForm(data: Console, project: JsonObject, previous: JsonObject? = null) {
     val state = actions()
     val params = URLSearchParams(window.location.search)
-    val focus = targetStore(project)
+    val eligible = StoreCatalog.filter { project.string(if (it.platform == "iOS") "ios" else "android").isNotEmpty() }
+    val requestedBuild = data.files(project.string("id")).find { it.string("kind") == "build" && it.string("id") == params.get("build") }
+    val focus = targetStore(project).takeIf { it in eligible && (requestedBuild == null || requestedBuild.string("format") in it.formats()) }
+        ?: eligible.find { requestedBuild?.string("format") in it.formats() } ?: eligible.first()
     val requested = params.get("track")?.takeIf { it in focus.releaseChannels() }
     val builds = data.files(project.string("id")).filter { it.string("kind") == "build" }
     val initial = builds.find { it.string("id") == params.get("build") && it.string("format") in focus.formats() }
@@ -141,7 +168,6 @@ private fun targetStore(project:JsonObject) = StoreCatalog.find { it.id == windo
         else current.associate { it.string("store") to it.string("buildId") }) }
     var tracks by remember { mutableStateOf(if (requested != null) mapOf(focus.id to requested)
         else current.associate { it.string("store") to it.string("track") }) }
-    val eligible = StoreCatalog.filter { project.string(if (it.platform == "iOS") "ios" else "android").isNotEmpty() }
     val caption = if (previous == null) t("New release") else local("Edit draft","Taslağı düzenle")
     WorkButton(caption,kind="secondary"){ opened = !opened }
     if (!opened) return
@@ -154,7 +180,8 @@ private fun targetStore(project:JsonObject) = StoreCatalog.find { it.id == windo
         Field("Version",version){ version = it }
         MultiField("Release notes",notes){ notes = it }
         Upload(data,project,false,state) { file ->
-            if (file.string("format") in focus.formats() && focus in eligible) selected = selected + (focus.id to file.string("id"))
+            val target = eligible.sortedBy { it != focus }.find { file.string("format") in it.formats() }
+            if (target != null) selected = selected + (target.id to file.string("id"))
         }
         eligible.sortedBy { it != focus }.forEach { store ->
             val id = store.id
@@ -171,7 +198,8 @@ private fun targetStore(project:JsonObject) = StoreCatalog.find { it.id == windo
                     if (channel == "review") listOf("review" to local("Review","İnceleme")) else emptyList()) { tracks = tracks + (id to it) }
             }
         }
-        val artifact = builds.find { it.string("id") in selected.values }
+        val artifact = builds.filter { it.string("id") in selected.values }
+            .minByOrNull { if (it.string("format") == "APK") 0 else if (it.string("format") == "AAB") 1 else 2 }
         if (artifact != null) StoreSuggestions(artifact.string("format"), selected.keys) { store ->
             selected = selected + (store.id to artifact.string("id"))
         }

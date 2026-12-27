@@ -4,7 +4,7 @@ ShipOnce has two separate data locations. The public planner holds local drafts 
 
 ## Use an account
 
-1. Choose **Sign in → Create account**. Register at the identity provider. Verify the email address and return to sign-in.
+1. Choose **Create account**. Select **Individual** or **Company** and enter your contact details. Complete registration at the identity provider using the same email address. Verify the email address and return to sign-in.
 2. Enter your password and set up an authenticator app. If enrollment only produces password proof, sign in again with a fresh authenticator code. Every successful login requires both factors. Contact your identity administrator if you lose the authenticator.
 3. Select **Projects → New project** and enter the Android package or iOS bundle identifier and listing locale. Under **Publishing dashboard**, choose the store and use the listing link for that store. Use **Listing** to edit shared and store-specific fields. Only workspace members with the required role can edit.
 4. Use **Connections** to see the [store requirements](store-access.md). The account label is a local reference. It grants no provider permissions. Never paste store credentials into a draft or an account label.
@@ -50,7 +50,7 @@ The services bind to loopback ports 8180 and 8181. Forward HTTPS to the matching
 2. Set the public GitHub Actions variable `SHIPONCE_CONSOLE_ORIGIN` to the same HTTPS address as `SHIPONCE_ORIGIN`. Rebuild the Pages workflow. It checks the anonymous session and readiness before deployment. Clear the variable and rebuild to keep the planner available without sign-in.
 3. Complete registration and two independent sign-ins on a test account. Confirm login fails if either factor is missing, logout revokes the session and another account cannot see the project.
 
-The Pages form posts the requested action and destination to `/auth/start`. Only this route accepts the configured Pages origin. Login and registration share a limit of 30 starts per minute per network peer. With a reverse proxy the application sees the proxy address, so configure per-client limits there too.
+The Pages form posts the requested action, destination, email and any registration details to `/auth/start`. The email is passed to the issuer as an OIDC login hint. Redact query strings from identity logs. Registration records are bound to the verified subject and email before the first two-factor sign-in. Pending profiles expire after one day. Company details are self-reported and confer no additional privileges. Only this route accepts the configured Pages origin. Login and registration share a limit of 30 starts per minute per network peer. With a reverse proxy the application sees the proxy address, so configure per-client limits there too.
 
 There is no cross-origin data API. The callback consumes one state, validates the nonce and signed claims, then issues a Secure, HttpOnly, SameSite=Lax cookie for 12 hours. The database keys accounts by issuer and subject. The account migration clears prior non-demo browser sessions and pending logins. Back up the database before upgrading.
 

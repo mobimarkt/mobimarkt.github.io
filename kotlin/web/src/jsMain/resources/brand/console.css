@@ -61,6 +61,9 @@
 .store-filters .pd-logo { width:17px; height:17px; }
 .inventory-count { display:flex; justify-content:space-between; align-items:center; padding:10px 22px; background:#f6f8fc; font-size:13px; color:#576477; border-block:1px solid #e2e7ee; }
 .inventory-count button, .row-action :is(a,button) { display:inline-flex; align-items:center; border:none; background:none; color:#1158bb; font-weight:600; font-size:13px; white-space:nowrap; }
+.inventory-pager { display:flex; gap:12px; align-items:center; justify-content:flex-end; padding:8px 16px; }
+.inventory-pager button { background:none; color:#1459bf; border:0; padding:6px; font-weight:600; }
+.inventory-pager button:disabled { color:#60708d; opacity:.7; }
 .inventory-row { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(150px,1fr) minmax(115px,.9fr) auto; align-items:center; padding:16px 22px; font-size:14px; gap:10px; }
 .inventory-row + .inventory-row { border-top:1px solid #e4e9f0; }
 .inventory-row:hover { background:#fafcff; }
@@ -94,6 +97,10 @@
 .workspace .notice:not(.error) { background:#eff5ff; color:#214f8f; border-color:#d7e7ff; }
 .channel-card { margin:16px 0; padding:22px; }
 .channel-card > .field { max-width:320px; margin-bottom:12px; }
+.inherited-text { white-space:pre-wrap; overflow-wrap:anywhere; padding:8px 12px; background:#f3f6fb; color:#4a5a70; }
+.track-refresh { align-items:end; margin-bottom:14px; }
+.channel small { overflow-wrap:anywhere; }
+.row-action .field { max-width:170px; }
 .channel { flex-wrap:wrap; min-height:68px; padding:10px 0; border-top:1px solid #e4e9f0; }
 .channel div { flex:1; min-width:145px; }
 .channel .pd-icon { color:#496c9f; }

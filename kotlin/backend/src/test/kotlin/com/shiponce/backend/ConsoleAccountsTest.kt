@@ -166,6 +166,46 @@ class ConsoleAccountsTest {
         assertEquals("Example Studio",profile("one"))
     }
 
+    @Test fun inventoryIsIsolatedAndRelinkingPreservesListingEdits() = database { pg,settings,auth ->
+        val data=ConsoleData(pg,settings,auth)
+        fun signIn(who: String):String {
+            subject = who
+            val state = attempt(auth)
+            return auth.callback(state,state,"code").first
+        }
+        val owner = signIn("owner")
+        val other = signIn("other")
+        val home = data.session(owner,null).text("home")
+        val play = "GOOGLE_PLAY"
+        val galaxy = "SAMSUNG_GALAXY"
+        val pkg = "org.example.notes"
+        val app = StoreApp(pkg,"Notes",pkg,"DRAFT",mapOf("closed" to "20"))
+        val list = StoreImport(listOf(app))
+        assertFailsWith<Problem> { data.importInventory(owner,home,play,list) }
+        data.connection(owner,home,play,"Team")
+        assertFailsWith<Problem> { data.importInventory(other,home,play,list) }
+        assertEquals(1,data.importInventory(owner,home,play,list).number("count"))
+        assertFailsWith<Problem> { data.importInventory(owner,home,play,StoreImport(listOf(app,app))) }
+        assertFailsWith<Problem> { validateApps(play,listOf(app.copy(channels=mapOf("external" to "")))) }
+        val selected = InventorySelection(play,pkg)
+        assertFailsWith<Problem> { data.inventoryProject(other,home,selected) }
+        val project = data.inventoryProject(owner,home,selected)
+        assertFailsWith<Problem> { data.inventoryProject(owner,home,selected) }
+        WebProjects(pg,settings).listing(home,owner,null,checkedUuid(project.text("id")),1,
+            WebListingEdit("en-US",fields=mapOf("title" to "Edited notes")))
+        data.connection(owner,home,galaxy,"Team")
+        data.importInventory(owner,home,galaxy,StoreImport(listOf(StoreApp("001","Android notes",""))))
+        assertFailsWith<Problem> { data.inventoryProject(owner,home,InventorySelection(galaxy,"001")) }
+        val linked = data.inventoryProject(owner,home,InventorySelection(galaxy,"001",pkg))
+        assertEquals(project.text("id"),linked.text("id"))
+        assertEquals("Edited notes",linked.obj("listing").obj("en-US").text("title"))
+        assertEquals(2,linked.obj("storeApps").size)
+        data.connection(owner,home,play,"Another account")
+        val ws = data.workspace(owner,home)
+        assertEquals(setOf(galaxy),ws.obj("inventory").keys)
+        assertEquals(1,ws.arr("projects").size)
+    }
+
     @Test fun personalListingsPersistWithoutCrossAccountAccessEvenWithEqualEmails() = database { pg,settings,auth ->
         val data=ConsoleData(pg,settings,auth)
         val projects=WebProjects(pg,settings)

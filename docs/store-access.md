@@ -1,6 +1,6 @@
 # Mağazalar için erişim rehberi
 
-ShipOnce Console’daki **Bağlantılar** ekranına yalnızca hesap etiketi girin. **Projeler → Mağaza listelemesi** ekranında mağazaya ve dile özel taslaklar saklanır. Mağazadaki kayıtla eşitleme ve gönderim için ilgili resmi API’nin hesap ve uygulama bazında ayrıca doğrulanması gerekir. Mevcut sürüm bu ekrandan sağlayıcıya yazma işlemi yapmaz.
+ShipOnce Console’daki **Bağlantılar** ekranında bir hesap etiketi kaydedin. Uygulama kayıtlarını almak için [listeyi içe aktarma ve salt okunur bağlantı rehberini](store-inventory.md) kullanın. **Projeler → Mağaza listelemesi** ekranında mağazaya ve dile özel taslaklar saklanır. Mağazadaki kayıtla eşitleme ve gönderim için ilgili resmi API’nin hesap ve uygulama bazında ayrıca doğrulanması gerekir. Mevcut sürüm bu ekrandan sağlayıcıya yazma işlemi yapmaz.
 
 ## Erişimi hazırlama
 

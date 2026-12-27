@@ -105,6 +105,16 @@ internal fun Route.consoleRoutes(settings:Settings,data:ConsoleData,media:Consol
                     call.respond(withContext(Dispatchers.IO){data.connection(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),body.store,body.label)})
                 }
             }
+            post("/inventory/play-tracks") {
+                call.safe {
+                    call.checkBrowserOrigin(settings)
+                    val input = call.strictBody<PlayTrackQuery>()
+                    withContext(Dispatchers.IO) {
+                        data.refreshTracks(call.request.cookies["shiponce_session"],call.parameters["org"].orEmpty(),input)
+                    }
+                    call.respond(mapOf("status" to "refreshed"))
+                }
+            }
             post("/inventory/project") {
                 call.safe {
                     call.checkBrowserOrigin(settings)

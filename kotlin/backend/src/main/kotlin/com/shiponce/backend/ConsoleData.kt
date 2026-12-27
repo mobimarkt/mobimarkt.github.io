@@ -40,7 +40,8 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
         val reader = StoreReader()
         val apiStores = if (member.demo || member.role !in setOf("OWNER","ADMIN")) emptyList() else
             workspace.arr("connections").map { it.text("store") }.filter { reader.configured(checkedUuid(workspace.text("id")),it) }
-        workspace.with("inventoryReaders" to JsonArray(apiStores.map(::JsonPrimitive)), "currentRole" to JsonPrimitive(member.role),"apiClients" to JsonArray(clients),"invites" to JsonArray(emptyList()),
+        val canReadTracks = !member.demo && member.role in setOf("OWNER","ADMIN") && reader.playTracksConfigured(checkedUuid(workspace.text("id")))
+        workspace.with("playTracksAvailable" to JsonPrimitive(canReadTracks), "inventoryReaders" to JsonArray(apiStores.map(::JsonPrimitive)), "currentRole" to JsonPrimitive(member.role),"apiClients" to JsonArray(clients),"invites" to JsonArray(emptyList()),
             "members" to JsonArray(workspace.arr("members").map{it.with("subject" to null)}),"audit" to JsonArray(audit))
     }
 
@@ -101,6 +102,7 @@ internal class ConsoleData(val pg: Pg, private val settings: Settings, val auth:
         val prior = workspace.arr("connections").find { it.text("store") == store }
         val inventory = workspace.obj("inventory")
         db.saveWorkspace(workspace.with("connections" to JsonArray(workspace.arr("connections").filter{it.text("store")!=store}+record),
+            "playReports" to if (store == "GOOGLE_PLAY" && prior?.text("label") != label.trim()) null else workspace["playReports"],
             "inventory" to if (prior?.text("label") == label.trim()) inventory else inventory.with(store to null)))
         db.audit(workspace,actor.name,"connection.recorded",capability.id)
         record

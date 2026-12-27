@@ -209,9 +209,15 @@ private fun restoreSelect(value: String) {
         if (dirty) Small { Text(local("Unsaved changes","Kaydedilmemiş değişiklikler")) }
         Choices("Listing locale",locale,listings.keys.map{it to it}){ if (!state.busy && (!dirty || window.confirm(warning))) locale=it else restoreSelect(locale) }
         Choices("Store",store,listOf("" to local("Shared listing","Ortak mağaza girişi"))+StoreCatalog.map{it.id to it.name}){ if (!state.busy && (!dirty || window.confirm(warning))) store=it else restoreSelect(store) }
+        if (store.isNotEmpty()) P {
+            Text(local("Empty fields use the shared listing shown below.","Boş alanlarda aşağıdaki ortak mağaza metinleri kullanılır."))
+        }
         fields.forEach{(key,label)->
             if(key in listOf("description","summary","notes"))MultiField(label,values[key].orEmpty()){values=values+(key to it)}
             else Field(label,values[key].orEmpty()){values=values+(key to it)}
+            if (store.isNotEmpty() && values[key].isNullOrBlank() && shared.string(key).isNotBlank()) {
+                Small({ classes("inherited-text") }) { Text(shared.string(key)) }
+            }
         }
         if(data.canEdit) WorkButton("Save",!state.busy){state.run("Listing saved.") {
             val body=buildJsonObject{
@@ -225,7 +231,7 @@ private fun restoreSelect(value: String) {
     }
     if(data.canEdit) Article({classes("card","editor","spaced")}){
         Field("New locale",newLocale){newLocale=it}
-        WorkButton("Create",!state.busy&&!dirty&&newLocale.isNotBlank()&&newLocale !in listings.keys){state.run("Locale added.") {
+        WorkButton("Create",!state.busy&&!dirty&&newLocale.isNotBlank()&&listings.keys.none { it.equals(newLocale.trim(),ignoreCase=true) }){state.run("Locale added.") {
             request(data.releases+"/projects/$id/listing","PUT",buildJsonObject{put("locale",newLocale);put("fields",empty)},project.number("revision"));data.refresh()
         }}
     }

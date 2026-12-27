@@ -60,11 +60,13 @@ class PagesDashboardTest {
                 assertThat(page.locator(".inventory-row")).hasCount(2)
                 page.locator(".inventory-tools select").first().selectOption("LIVE")
                 assertThat(page.locator(".inventory-row")).hasCount(1)
+                page.getByText("Check package").click()
                 page.locator(".package-input").setInputFiles(com.microsoft.playwright.options.FilePayload(
                     "sample.apk","application/octet-stream",byteArrayOf(1)))
                 assertThat(page.locator(".suggest")).containsText("Samsung Galaxy Store")
                 assertThat(page.locator(".suggest")).containsText("Huawei AppGallery")
                 assertThat(page.locator(".suggest")).not().containsText("Apple App Store")
+                page.keyboard().press("Escape")
                 page.locator(".row-action button").click()
                 assertThat(page).hasTitle("ShipOnce — Dashboard")
                 assertTrue(Files.isRegularFile(root.resolve("brand/social.png")))
